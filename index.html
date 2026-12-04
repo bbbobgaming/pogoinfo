@@ -12,8 +12,8 @@
     <nav id="tabs">
       <button data-tab="boss" class="active">1. Raid Boss</button>
       <button data-tab="pokemon">2. My Pokémon</button>
-      <button data-tab="moves">3. Moves</button>
-      <button data-tab="sim">4. Simulate</button>
+      <button data-tab="sim">3. Simulate</button>
+      <button data-tab="moves" title="Advanced: the attack numbers the simulator uses">Move data</button>
     </nav>
     <div class="header-actions">
       <button id="btn-file" class="ghost" hidden>Data file</button>
@@ -28,14 +28,9 @@
     <!-- BOSS -->
     <section id="tab-boss" class="tab active">
       <div class="card">
-        <h2>This month's raid bosses</h2>
+        <h2>Current raid bosses</h2>
         <div class="row filter-row">
-          <input id="boss-search" placeholder="Search bosses…">
-          <select id="boss-filter">
-            <option value="all">All this month</option>
-            <option value="now">Available now</option>
-            <option value="later">Coming later</option>
-          </select>
+          <input id="boss-search" placeholder="Search bosses or types…">
         </div>
         <div id="boss-picker"></div>
         <p class="hint" id="boss-data-info"></p>
@@ -68,7 +63,7 @@
           </div>
         </div>
         <p class="hint">Tick every move the boss might have — each simulated battle picks one fast and one charged move at random.
-          Tick just one of each if you already know its moveset. Moves are created in the <a href="#" data-goto="moves">Moves</a> tab.</p>
+          Tick just one of each if you already know its moveset.</p>
       </div>
     </section>
 
@@ -118,6 +113,14 @@
     <!-- MOVES -->
     <section id="tab-moves" class="tab">
       <div class="card">
+        <h2>What is this page?</h2>
+        <p class="hint" style="margin-top:0">You normally don't need it. To calculate damage, the simulator needs each attack's numbers:
+          how strong it is (power), how much energy it gives or costs, and how long it takes. This page lists every attack your
+          Pokémon and the current boss use, with those numbers. They are <b>filled in automatically</b> when you pick a boss,
+          scan a screenshot, or choose a known Pokémon name. Come here only to fix a number that looks wrong or to add an
+          attack the app doesn't know yet.</p>
+      </div>
+      <div class="card">
         <h2 id="mv-form-title">Add Move</h2>
         <div class="grid">
           <label>Name<input id="mv-name" placeholder="e.g. Waterfall"></label>
@@ -145,9 +148,10 @@
     <section id="tab-sim" class="tab">
       <div class="card">
         <h2>Battle Party</h2>
+        <p class="hint" id="team-note" style="margin: -6px 0 12px"></p>
         <div id="team-slots" class="team-slots"></div>
         <div class="row">
-          <button id="btn-autopick" class="ghost">Auto-pick best 6 vs this boss</button>
+          <button id="btn-autopick" class="ghost">Auto-pick best 6</button>
           <button id="btn-rank" class="ghost">Rank all my Pokémon</button>
           <button id="btn-clear-team" class="ghost">Clear party</button>
         </div>

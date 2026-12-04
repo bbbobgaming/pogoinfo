@@ -62,7 +62,7 @@
   function showTab(name) {
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
-    if (name === 'sim') renderTeam();
+    if (name === 'sim') { renderTeam(); renderTeamNote(); autoPickParty(); }
   }
   document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   document.addEventListener('click', e => {
@@ -111,7 +111,7 @@
       const list = S.moves.filter(m => m.kind === kind);
       $(box).innerHTML = list.length
         ? list.map(m => `<label><input type="checkbox" data-key="${key}" value="${m.id}" ${S.boss[key].includes(m.id) ? 'checked' : ''}> ${esc(m.name)} ${moveMeta(m)}</label>`).join('')
-        : `<div class="empty">No ${kind} moves yet — <a href="#" data-goto="moves">add some</a>.</div>`;
+        : `<div class="empty">Pick a boss above and its moves appear here.</div>`;
     }
   }
   for (const [id, k] of Object.entries(bossFields)) {
@@ -143,52 +143,53 @@
   const arr = x => (x == null ? [] : Array.isArray(x) ? x : [x]);
   const fmtDay = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
+  /* Dates come from Leek Duck's event schedule. Overlapping or back-to-back windows are merged,
+     so a boss staying for the next rotation shows its real last day. */
   function bossStatus(b) {
     const now = new Date();
-    const wins = arr(b.windows).map(w => ({ s: new Date(w.start), e: new Date(w.end) })).sort((x, y) => x.s - y.s);
-    const live = wins.find(w => w.s <= now && w.e >= now);
-    if (live) {
-      // merge back-to-back windows so "until" shows the real last day
-      let end = live.e;
-      for (const w of wins) if (w.s - end <= 12 * 36e5 && w.e > end) end = w.e;
-      return { group: 'now', label: `Now · until ${fmtDay(end)}`, sort: 0 };
+    const wins = arr(b.windows).map(w => ({ s: new Date(w.start), e: new Date(w.end), est: !!w.estimated })).sort((x, y) => x.s - y.s);
+    const ranges = [];
+    for (const w of wins) {
+      const last = ranges[ranges.length - 1];
+      if (last && w.s - last.e <= 12 * 36e5) { if (w.e > last.e) last.e = w.e; last.est = last.est || w.est; }
+      else ranges.push({ ...w });
     }
-    const next = wins.find(w => w.s > now);
-    if (next) return { group: 'later', label: `${fmtDay(next.s)} – ${fmtDay(next.e)}`, sort: next.s.getTime() };
-    if (!wins.length && b.current) return { group: 'now', label: `In rotation (as of ${BD.generated.slice(0, 10)})`, sort: 0 };
-    return { group: 'ended', label: 'Ended', sort: Infinity };
+    const est = r => (r.est ? ' (estimated)' : '');
+    const live = ranges.find(r => r.s <= now && r.e >= now);
+    if (live) return { state: 'now', label: `Now · until ${fmtDay(live.e)}${est(live)}`, title: `${fmtDay(live.s)} – ${fmtDay(live.e)}${est(live)}` };
+    const next = ranges.find(r => r.s > now);
+    if (next) return { state: 'soon', label: `${fmtDay(next.s)} – ${fmtDay(next.e)}${est(next)}`, title: '' };
+    if (ranges.length) {
+      const end = ranges[ranges.length - 1].e;
+      return { state: 'ended', label: `Ended ${fmtDay(end)} — run update-data.cmd`, title: '' };
+    }
+    return { state: 'now', label: 'Now · end date not announced', title: '' };
   }
 
   function renderBossPicker() {
     if (!BD || !Array.isArray(BD.bosses)) {
-      $('boss-picker').innerHTML = '<div class="empty">No boss data found. Double-click <b>update-bosses.cmd</b> in the app folder, then reload this page.</div>';
+      $('boss-picker').innerHTML = '<div class="empty">No boss data found. Double-click <b>update-data.cmd</b> in the app folder, then reload this page.</div>';
       $('boss-data-info').textContent = '';
       return;
     }
     const q = $('boss-search').value.trim().toLowerCase();
-    const filter = $('boss-filter').value;
-    const list = BD.bosses.map((b, i) => ({ b, i, st: bossStatus(b) }))
-      .filter(x => x.st.group !== 'ended')
-      .filter(x => filter === 'all' || x.st.group === filter)
-      .filter(x => !q || x.b.name.toLowerCase().includes(q) || arr(x.b.types).some(t => t.includes(q)));
-    const groups = [['now', 'Available now'], ['later', 'Coming later this month']];
-    const html = groups.map(([g, title]) => {
-      const items = list.filter(x => x.st.group === g)
-        .sort((x, y) => x.st.sort - y.st.sort || TIER_ORDER.indexOf(x.b.tier) - TIER_ORDER.indexOf(y.b.tier) || x.b.name.localeCompare(y.b.name));
-      if (!items.length) return '';
-      return `<h3>${title}</h3><div class="boss-grid">${items.map(({ b, i, st }) => `
-        <button class="boss-card ${S.boss.name === b.name ? 'selected' : ''}" data-boss="${i}">
+    const stateOrder = { now: 0, soon: 1, ended: 2 };
+    const items = BD.bosses.map((b, i) => ({ b, i, st: bossStatus(b) }))
+      .filter(x => !q || x.b.name.toLowerCase().includes(q) || arr(x.b.types).some(t => t.includes(q)))
+      .sort((x, y) => stateOrder[x.st.state] - stateOrder[y.st.state] ||
+        TIER_ORDER.indexOf(x.b.tier) - TIER_ORDER.indexOf(y.b.tier) || x.b.name.localeCompare(y.b.name));
+    $('boss-picker').innerHTML = items.length ? `<div class="boss-grid">${items.map(({ b, i, st }) => `
+        <button class="boss-card ${S.boss.name === b.name ? 'selected' : ''} ${st.state === 'ended' ? 'ended' : ''}" data-boss="${i}" title="${esc(st.title)}">
           <span class="tier-tag">${esc((GO.TIERS[b.tier] || {}).label || b.tier)}</span>
           ${b.image ? `<img src="${esc(b.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
           <span class="bname">${esc(b.name)}</span>
           <span>${arr(b.types).map(typeBadge).join('')}</span>
           <span class="bmeta">${esc(st.label)}</span>
-        </button>`).join('')}</div>`;
-    }).join('');
-    $('boss-picker').innerHTML = html || '<div class="empty">No bosses match.</div>';
+        </button>`).join('')}</div>` : '<div class="empty">No bosses match.</div>';
     const ageDays = Math.floor((Date.now() - new Date(BD.generated.replace(' ', 'T'))) / 864e5);
-    $('boss-data-info').innerHTML = `Boss list updated ${esc(BD.generated)}${ageDays > 0 ? ` (${ageDays} day${ageDays > 1 ? 's' : ''} ago)` : ''}.
-      Double-click <b>update-data.cmd</b> to refresh it when the rotation changes. ${esc(BD.source || '')}`;
+    $('boss-data-info').innerHTML = `Bosses in raids as of ${esc(BD.generated)}${ageDays > 0 ? ` (${ageDays} day${ageDays > 1 ? 's' : ''} ago)` : ''}.
+      Double-click <b>update-data.cmd</b> to refresh when the rotation changes. ${esc(BD.source || '')}
+      Official announcements: <a href="https://pokemongo.com/en/news" target="_blank" rel="noopener">pokemongo.com/en/news</a>.`;
   }
 
   function applyBoss(b) {
@@ -201,8 +202,10 @@
       tier: GO.TIERS[b.tier] ? b.tier : 'custom', hp: t.hp, cpm: t.cpm, time: t.time,
       fastMoves: ids.fast, chargedMoves: ids.charged, image: b.image || null,
     };
+    S.teamManual = false; // a new boss gets a fresh automatic party
     save();
     renderAll();
+    autoPickParty();
   }
 
   $('boss-picker').addEventListener('click', e => {
@@ -210,7 +213,6 @@
     if (card) applyBoss(BD.bosses[+card.dataset.boss]);
   });
   $('boss-search').addEventListener('input', renderBossPicker);
-  $('boss-filter').addEventListener('change', renderBossPicker);
 
   /* ---------- MOVES ---------- */
   let editingMove = null;
@@ -259,22 +261,24 @@
     save(); clearMoveForm(); renderAll();
   });
 
-  function usageCount(id) {
-    return S.pokemon.filter(p => p.fast === id || (p.charged || []).includes(id)).length +
-      (S.boss.fastMoves.includes(id) || S.boss.chargedMoves.includes(id) ? 1 : 0);
+  function usedBy(id) {
+    const names = S.pokemon.filter(p => p.fast === id || (p.charged || []).includes(id)).map(pkLabel);
+    if (S.boss.fastMoves.includes(id) || S.boss.chargedMoves.includes(id)) names.unshift(`Boss (${S.boss.name || '?'})`);
+    return [...new Set(names)];
   }
+  const usageCount = id => usedBy(id).length;
   function renderMoves() {
     $('mv-count').textContent = `(${S.moves.length})`;
     if (!S.moves.length) { $('mv-list').innerHTML = '<div class="empty">No moves yet. Add the moves your Pokémon and the boss use.</div>'; return; }
     const sorted = [...S.moves].sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'fast' ? -1 : 1));
     $('mv-list').innerHTML = `<table><thead><tr>
       <th>Name</th><th>Type</th><th>Kind</th><th class="num">Power</th><th class="num">Energy</th>
-      <th class="num">Duration</th><th class="num">Delay</th><th class="num">Power/s</th><th class="num">Used by</th><th></th></tr></thead><tbody>
+      <th class="num">Duration</th><th class="num">Delay</th><th class="num">Power/s</th><th>Used by</th><th></th></tr></thead><tbody>
       ${sorted.map(m => `<tr>
         <td>${esc(m.name)}</td><td>${typeBadge(m.type)}</td><td>${m.kind === 'fast' ? 'Fast' : 'Charged'}</td>
         <td class="num">${m.power}</td><td class="num">${m.kind === 'fast' ? '+' : '−'}${m.energy}</td>
         <td class="num">${m.duration}s</td><td class="num">${m.window != null ? m.window + 's' : 'auto'}</td>
-        <td class="num">${fmt(m.power / m.duration, 1)}</td><td class="num">${usageCount(m.id)}</td>
+        <td class="num">${fmt(m.power / m.duration, 1)}</td><td class="usedby">${esc(usedBy(m.id).join(', ')) || '<span class="muted">not used</span>'}</td>
         <td class="actions"><button class="small" data-act="edit-mv" data-id="${m.id}">Edit</button>
           <button class="small danger" data-act="del-mv" data-id="${m.id}">Delete</button></td></tr>`).join('')}
       </tbody></table>`;
@@ -405,7 +409,7 @@
   function pkMoves(p) { return `${esc(moveName(p.fast))} / ${p.charged.map(c => esc(moveName(c))).join(', ')}`; }
   function renderPokemon() {
     $('pk-count').textContent = `(${S.pokemon.length})`;
-    if (!S.pokemon.length) { $('pk-list').innerHTML = '<div class="empty">No Pokémon yet. Add the Pokémon you plan to raid with (create their moves in the Moves tab first).</div>'; return; }
+    if (!S.pokemon.length) { $('pk-list').innerHTML = '<div class="empty">No Pokémon yet. Scan a screenshot above, or add one by hand below.</div>'; return; }
     $('pk-list').innerHTML = `<table><thead><tr><th>Pokémon</th><th>Types</th><th class="num">CP</th><th class="num">Level</th>
       <th class="num">IVs</th><th>Moves</th><th></th></tr></thead><tbody>
       ${S.pokemon.map(p => `<tr>
@@ -644,9 +648,36 @@
     const i = +e.target.dataset.slot;
     while (S.team.length < 6) S.team.push('');
     S.team[i] = e.target.value;
-    save();
+    S.teamManual = true;
+    save(); renderTeamNote();
   });
-  $('btn-clear-team').addEventListener('click', () => { S.team = []; save(); renderTeam(); });
+  $('btn-clear-team').addEventListener('click', () => { S.team = []; S.teamManual = true; save(); renderTeam(); renderTeamNote(); });
+
+  /* Automatic party: the best 6 of your Pokémon vs the current boss. It re-picks when the boss or your
+     Pokémon list changes, until you change a slot yourself (picking a new boss turns it back on). */
+  const autoKey = () => `${S.boss.name}|${S.boss.fastMoves.join(',')}|${S.boss.chargedMoves.join(',')}|${S.pokemon.map(p => p.id).join(',')}`;
+  let autoPicking = false;
+  async function autoPickParty(force) {
+    if (autoPicking || (!force && (S.teamManual || S.teamAutoKey === autoKey()))) return;
+    if (!S.pokemon.length) return;
+    try { bossForSim(); } catch (e) { return; } // boss not complete yet
+    autoPicking = true;
+    $('team-note').textContent = 'Picking your best Pokémon for this boss…';
+    try {
+      const list = await rankAll();
+      S.team = list.slice(0, 6).map(x => x.p.id);
+      S.teamManual = false;
+      S.teamAutoKey = autoKey();
+      save(); renderTeam(); renderRank(list);
+    } catch (e) { console.warn(e); }
+    autoPicking = false;
+    renderTeamNote();
+  }
+  function renderTeamNote() {
+    $('team-note').innerHTML = !S.pokemon.length ? 'Add your Pokémon in the My Pokémon tab and the best 6 for this boss are picked here automatically.'
+      : S.teamManual ? 'You changed the party yourself, so it stays as is. Press <b>Auto-pick best 6</b> to let the app choose again.'
+        : `Party picked automatically: your best 6 against <b>${esc(S.boss.name || 'the boss')}</b>. Change any slot to set your own.`;
+  }
 
   function renderSettings() {
     const s = S.settings;
@@ -802,13 +833,12 @@
     const slot = team.indexOf('');
     if (slot < 0) { alert('Your party is full — clear a slot first.'); return; }
     team[slot] = id;
-    S.team = team; save(); renderTeam();
+    S.team = team; S.teamManual = true; save(); renderTeam(); renderTeamNote();
   });
   $('btn-rank').addEventListener('click', () => withBusy(async () => renderRank(await rankAll())));
   $('btn-autopick').addEventListener('click', () => withBusy(async () => {
-    const list = await rankAll();
-    S.team = list.slice(0, 6).map(x => x.p.id);
-    save(); renderTeam(); renderRank(list);
+    simOptions([]); // surfaces a clear error if the boss is incomplete
+    await autoPickParty(true);
   }));
 
   /* ---------- header actions ---------- */

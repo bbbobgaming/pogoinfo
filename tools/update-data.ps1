@@ -1,5 +1,6 @@
 # Builds the app's data files. Run via update-data.cmd in the project folder.
-#   data/bosses.js  - this month's raid bosses (Leek Duck via ScrapedDuck) with stats, raid moves, image link
+#   data/bosses.js  - raid bosses on Leek Duck's current raid page (via ScrapedDuck), with their dates (from
+#                     Leek Duck's event schedule), stats, raid moves and an image link
 #   data/pokedex.js - every Pokemon's types/base stats/move pool + raid move values (PokeMiners game master),
 #                     used to fill in your Pokemon from screenshots and the name autocomplete.
 param([int]$DaysAhead = 35)
@@ -119,12 +120,16 @@ function Resolve-Boss([string]$name) {
   elseif ($s -match '^Mega\s+(.+?)(?:\s+([XY]))?$') { $s = $Matches[1]; $evo = if ($Matches[2]) { "MEGA_$($Matches[2])" } else { 'MEGA' } }
   if ($s -match '^\s*(.+?)\s*\((.+)\)\s*$') { $s = $Matches[1]; $form = ConvertTo-Id ($Matches[2] -replace '\s*Forme?$', '') }
   foreach ($r in $regions.Keys) { if ($s -match "^$r\s+(.+)$") { $s = $Matches[1]; $form = $regions[$r] } }
-  $speciesId = ConvertTo-Id $s
+  # Costume names ("Holiday Attire Dedenne", "Holiday Wooloo"): drop leading words until a species matches
   $ps = $null
-  if ($form) { $ps = $pokemon["${speciesId}_$form"] }
-  if (-not $ps) { $ps = $pokemon[$speciesId] }
-  if (-not $ps) { $ps = $pokemon["${speciesId}_NORMAL"] }
-  if (-not $ps) { $k = $pokemon.Keys | Where-Object { $_ -like "${speciesId}_*" } | Sort-Object | Select-Object -First 1; if ($k) { $ps = $pokemon[$k] } }
+  $words = @($s -split '\s+')
+  for ($i = 0; $i -lt $words.Count -and -not $ps; $i++) {
+    $speciesId = ConvertTo-Id ($words[$i..($words.Count - 1)] -join ' ')
+    if ($form) { $ps = $pokemon["${speciesId}_$form"] }
+    if (-not $ps) { $ps = $pokemon[$speciesId] }
+    if (-not $ps) { $ps = $pokemon["${speciesId}_NORMAL"] }
+    if (-not $ps -and $speciesId.Length -gt 3) { $k = $pokemon.Keys | Where-Object { $_ -like "${speciesId}_*" } | Sort-Object | Select-Object -First 1; if ($k) { $ps = $pokemon[$k] } }
+  }
   if (-not $ps) { Write-Warning "No game data found for '$name' - skipped"; return $null }
 
   $types = @((Get-Type $ps.type), (Get-Type $ps.type2)) | Where-Object { $_ }
@@ -156,12 +161,15 @@ $now = Get-Date
 $until = $now.AddDays($DaysAhead)
 $bosses = [ordered]@{}
 function Add-Boss([string]$name, [string]$label, $start, $end, [bool]$current, [bool]$forceShadow, [string]$image) {
+  $name = ($name -replace '\s*\(Male\)\s*$', '').Trim()   # "Frillish (Male)" is the same boss as "Frillish"
   $b = Resolve-Boss $name
   if (-not $b) { return }
   if ($forceShadow -and -not $b.shadow) { $b.shadow = $true; $b.name = "Shadow $($b.name)" }
   $tier = Get-Tier $label $b
   $key = "$($b.name)|$tier"
   if (-not $bosses.Contains($key)) {
+    # Only bosses on Leek Duck's current raid page are listed; events just add dates to them
+    if (-not $current) { return }
     $b.tier = $tier; $b.current = $false; $b.windows = New-Object System.Collections.ArrayList
     $bosses[$key] = $b
   }
@@ -181,9 +189,50 @@ foreach ($e in $events) {
   foreach ($b in $rb.bosses) { Add-Boss $b.name $e.name $e.start $e.end $false ($e.name -match 'Shadow') $b.image }
 }
 
+# Event pages on Leek Duck list the 1-star / 3-star (and other) raids for each event, with the event's dates.
+$pageTypes = 'event', 'community-day', 'pokemon-go-tour', 'raid-day', 'season', 'choose-your-path'
+$starWords = @{ 'One' = '1'; 'Two' = '2'; 'Three' = '3'; 'Four' = '4'; 'Five' = '5'; 'Six' = '6' }
+foreach ($e in $events) {
+  if ($pageTypes -notcontains $e.eventType -or -not $e.link -or -not $e.start -or -not $e.end) { continue }
+  $start = [datetime]$e.start; $end = [datetime]$e.end
+  if ($end -lt $now -or $start -gt $until) { continue }
+  try {
+    $html = (Invoke-WebRequest -UseBasicParsing -Uri $e.link -UserAgent 'raid-sim-updater').Content
+  } catch { Write-Warning "Could not read $($e.link)"; continue }
+  $i = $html.IndexOf('id="raids"')
+  if ($i -lt 0) { continue }
+  $section = $html.Substring($i)
+  $stop = $section.IndexOf('<h2', 10)
+  if ($stop -gt 0) { $section = $section.Substring(0, $stop) }
+  $found = 0
+  foreach ($chunk in ($section -split '<h3')) {
+    if ($chunk -notmatch '^[^>]*>([^<]+)</h3>') { continue }
+    $heading = [Net.WebUtility]::HtmlDecode($Matches[1]).Trim()
+    foreach ($w in $starWords.Keys) { $heading = $heading -replace "\b$w-Star", "$($starWords[$w])-Star" }
+    foreach ($item in ($chunk -split '<li class="pkmn-list-item"' | Select-Object -Skip 1)) {
+      if ($item -notmatch '<div class="pkmn-name">([^<]+)</div>') { continue }
+      $bossName = [Net.WebUtility]::HtmlDecode($Matches[1]).Trim()
+      $img = if ($item -match '<img src="([^"]*pokemon_icons[^"]*)"') { $Matches[1] } else { $null }
+      Add-Boss $bossName $heading $e.start $e.end $false ($heading -match 'Shadow') $img
+      $found++
+    }
+  }
+  if ($found) { Write-Host "  $found raid bosses from: $($e.name)" }
+}
+
+# Bosses in the current lineup with no announced dates (often lesser-tier Shadow raids):
+# assume they rotate with the current Shadow raid event, and mark the dates as estimated.
+$shadowEvent = $events | Where-Object { $_.eventType -eq 'raid-battles' -and $_.name -match 'Shadow' -and $_.start -and $_.end -and [datetime]$_.start -le $now -and [datetime]$_.end -ge $now } | Select-Object -First 1
+foreach ($b in $bosses.Values) {
+  if ($b.windows.Count -or -not $b.current) { continue }
+  if ($b.shadow -and $shadowEvent) {
+    [void]$b.windows.Add([ordered]@{ start = $shadowEvent.start; end = $shadowEvent.end; estimated = $true })
+  }
+}
+
 Save-Js 'bosses.js' 'BOSS_DATA' ([ordered]@{
     generated = $now.ToString('yyyy-MM-dd HH:mm')
-    source = 'Raid list and pictures: Leek Duck (via ScrapedDuck). Stats and moves: PokeMiners game master.'
+    source = 'Raid list, dates and pictures: Leek Duck (via ScrapedDuck and its event pages). Stats and moves: PokeMiners game master.'
     bosses = @($bosses.Values)
   }) 8
 Write-Host ""
