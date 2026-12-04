@@ -15,16 +15,22 @@
     return {
       moves: [], pokemon: [], team: [],
       boss: { name: '', types: ['', ''], atk: '', def: '', tier: 't5', hp: 15000, cpm: 0.79, time: 300, fastMoves: [], chargedMoves: [] },
-      settings: { weather: 'none', friendship: 0, players: 1, iterations: 1000, relobby: 10 },
+      settings: { weather: 'none', friendship: 0, others: 0, relobby: 10, partySize: 0, dodge: false, dodgePct: 50,
+        megaOnly: false, megaSelf: false, megaId: '' },
     };
+  }
+  /* Merge saved data over the defaults; older saves had "players" (total) instead of "others". */
+  function mergeState(s) {
+    const d = defaultState();
+    const settings = { ...d.settings, ...s.settings };
+    if (s.settings && s.settings.others == null && s.settings.players != null) settings.others = Math.max(0, num(s.settings.players) - 1);
+    delete settings.players; delete settings.iterations;
+    return { ...d, ...s, boss: { ...d.boss, ...s.boss }, settings };
   }
   function loadState() {
     try {
       const s = JSON.parse(localStorage.getItem(STORE));
-      if (s && Array.isArray(s.moves)) {
-        const d = defaultState();
-        return { ...d, ...s, boss: { ...d.boss, ...s.boss }, settings: { ...d.settings, ...s.settings } };
-      }
+      if (s && Array.isArray(s.moves)) return mergeState(s);
     } catch (e) { /* ignore */ }
     return defaultState();
   }
@@ -38,8 +44,7 @@
   const moveName = id => (moveById(id) || {}).name || '?';
   function normalizeState(data) {
     if (!data || !Array.isArray(data.moves) || !Array.isArray(data.pokemon)) throw new Error('Not a Raid Simulator data file.');
-    const d = defaultState();
-    return { ...d, ...data, boss: { ...d.boss, ...data.boss }, settings: { ...d.settings, ...data.settings } };
+    return mergeState(data);
   }
 
   /* ---------- Pokédex lookup (data/pokedex.js) ---------- */
@@ -328,19 +333,46 @@
   // Picking a known Pokémon name fills in its types and base stats
   $('pk-name').addEventListener('input', () => {
     const sp = dexByName.get($('pk-name').value.trim().toLowerCase());
-    if (sp) {
-      $('pk-type1').value = sp.t[0] || ''; $('pk-type2').value = sp.t[1] || '';
-      $('pk-atk').value = sp.a; $('pk-def').value = sp.df; $('pk-sta').value = sp.s;
-    }
+    const megas = sp ? megasFor(sp) : [];
+    $('pk-mega-wrap').hidden = !(megas.length || (sp && sp.mega));
+    $('pk-mega').checked = !!(sp && sp.mega) || (megas.length > 0 && $('pk-mega').checked);
+    $('pk-mega').disabled = !!(sp && sp.mega);
+    $('pk-mega-form').innerHTML = megas.map(m => `<option value="${esc(m.n)}">${esc(m.n)}</option>`).join('');
+    applyPkSpecies();
     fillMoveSelects();
   });
+  // Mega forms of a base Pokémon (e.g. Charizard → Mega Charizard X / Y)
+  function megasFor(sp) {
+    return sp.mega ? [] : DEX.pokemon.filter(m => m.mega && m.d === sp.d && m.b === sp.n);
+  }
+  // The Pokédex entry the form stands for: the chosen Mega form when "Mega" is ticked
+  function pkFormEntry() {
+    const sp = dexByName.get($('pk-name').value.trim().toLowerCase());
+    if (!sp) return null;
+    const megas = megasFor(sp);
+    if ($('pk-mega').checked && megas.length) return megas.find(m => m.n === $('pk-mega-form').value) || megas[0];
+    return sp;
+  }
+  function applyPkSpecies() {
+    const megas = (() => { const sp = dexByName.get($('pk-name').value.trim().toLowerCase()); return sp ? megasFor(sp) : []; })();
+    $('pk-mega-form-wrap').hidden = !($('pk-mega').checked && megas.length > 1);
+    const e = pkFormEntry();
+    if (!e) return;
+    $('pk-type1').value = e.t[0] || ''; $('pk-type2').value = e.t[1] || '';
+    $('pk-atk').value = e.a; $('pk-def').value = e.df; $('pk-sta').value = e.s;
+    if ($('pk-mega').checked) $('pk-shadow').checked = false;
+  }
+  $('pk-mega').addEventListener('input', applyPkSpecies);
+  $('pk-mega-form').addEventListener('input', applyPkSpecies);
   function readPkForm() {
+    const e = pkFormEntry();
+    const mega = $('pk-mega').checked && !!e && !!e.mega;
     return {
-      name: $('pk-name').value.trim(), types: [$('pk-type1').value, $('pk-type2').value],
+      name: mega ? e.n : $('pk-name').value.trim(), types: [$('pk-type1').value, $('pk-type2').value],
       atk: num($('pk-atk').value), def: num($('pk-def').value), sta: num($('pk-sta').value),
       level: num($('pk-level').value), ivA: num($('pk-iva').value), ivD: num($('pk-ivd').value), ivS: num($('pk-ivs').value),
       fast: $('pk-fast').value, charged: [$('pk-charged1').value, $('pk-charged2').value].filter(Boolean),
-      shadow: $('pk-shadow').checked,
+      shadow: !mega && $('pk-shadow').checked, mega,
     };
   }
   function pkValid(p) {
@@ -370,6 +402,8 @@
     $('pk-level').value = 40; $('pk-iva').value = 15; $('pk-ivd').value = 15; $('pk-ivs').value = 15;
     ['pk-type1', 'pk-type2', 'pk-fast', 'pk-charged1', 'pk-charged2'].forEach(id => ($(id).value = ''));
     $('pk-shadow').checked = false;
+    $('pk-mega').checked = false; $('pk-mega').disabled = false;
+    $('pk-mega-wrap').hidden = true; $('pk-mega-form-wrap').hidden = true;
     $('pk-form-title').textContent = 'Add Pokémon';
     $('pk-save').textContent = 'Add Pokémon';
     $('pk-cancel').hidden = true;
@@ -385,6 +419,10 @@
     fillMoveSelects();
     $('pk-fast').value = p.fast || ''; $('pk-charged1').value = p.charged[0] || ''; $('pk-charged2').value = p.charged[1] || '';
     $('pk-shadow').checked = !!p.shadow;
+    const sp = dexByName.get(p.name.toLowerCase());
+    $('pk-mega').checked = !!p.mega; $('pk-mega').disabled = !!(sp && sp.mega);
+    $('pk-mega-wrap').hidden = !p.mega && !(sp && megasFor(sp).length);
+    $('pk-mega-form-wrap').hidden = true;
     $('pk-form-title').textContent = asCopy ? `Add another ${p.name}` : `Edit ${p.name}`;
     $('pk-save').textContent = asCopy ? 'Add Pokémon' : 'Save changes';
     $('pk-cancel').hidden = false;
@@ -508,6 +546,7 @@
       const r = item.read || {};
       const sp = item.sp;
       const cands = item.cands || [];
+      const megas = sp ? megasFor(sp) : [];
       const ivPct = c => Math.round((c.a + c.d + c.s) / 45 * 100);
       const candHtml = cands.length
         ? cands.slice(0, 400).map((c, i) => `<option value="${i}" ${i === item.pick ? 'selected' : ''}>Level ${c.level} · ${c.a}/${c.d}/${c.s} (${ivPct(c)}%)</option>`).join('') +
@@ -528,6 +567,8 @@
             <label>Max HP<input data-f="hp" type="number" value="${item.hp ?? ''}"></label>
             <label>Power-up stardust<input data-f="dust" type="number" value="${item.dust ?? ''}"></label>
             <label class="check"><input data-f="shadow" type="checkbox" ${item.shadow ? 'checked' : ''}> Shadow</label>
+            ${megas.length ? `<label class="check"><input data-f="mega" type="checkbox" ${item.mega ? 'checked' : ''}> Mega (save with Mega stats)</label>` : ''}
+            ${megas.length > 1 && item.mega ? `<label>Mega form<select data-f="megaForm">${megas.map(m => `<option ${m.n === item.megaForm ? 'selected' : ''}>${esc(m.n)}</option>`).join('')}</select></label>` : ''}
           </div>
           <h3>Level &amp; IVs</h3>
           <select class="cand" data-f="cand">${candHtml}</select>
@@ -573,7 +614,9 @@
     } else if (['cp', 'hp', 'dust'].includes(f)) {
       item[f] = v === '' ? null : Number(v);
       recomputeCandidates(item);
-    } else if (f === 'shadow') item.shadow = e.target.checked;
+    } else if (f === 'shadow') { item.shadow = e.target.checked; if (item.shadow) item.mega = false; }
+    else if (f === 'mega') { item.mega = e.target.checked; if (item.mega) item.shadow = false; }
+    else if (f === 'megaForm') item.megaForm = v;
     else if (f === 'cand') {
       item.pick = Number(v);
       if (item.pick >= 0) { Object.assign(item, candValues(item.cands[item.pick])); item.manualIV = false; }
@@ -610,11 +653,14 @@
       if (!item.fast) errs.push('fast move');
       if (!item.charged.length) errs.push('charged move');
       if (errs.length) { alert('Please fill in: ' + errs.join(', ')); return; }
-      const sp = item.sp;
+      // IVs and level were solved from the normal form; a Mega is saved with its Mega stats and types
+      const megas = megasFor(item.sp);
+      const sp = item.mega && megas.length ? (megas.find(m => m.n === item.megaForm) || megas[0]) : item.sp;
       S.pokemon.push({
         id: uid(), name: sp.n, types: [sp.t[0] || '', sp.t[1] || ''], atk: sp.a, def: sp.df, sta: sp.s,
         level: item.level, ivA: item.ivA, ivD: item.ivD, ivS: item.ivS,
-        fast: ensureDexMove(item.fast), charged: item.charged.map(ensureDexMove), shadow: !!item.shadow,
+        fast: ensureDexMove(item.fast), charged: item.charged.map(ensureDexMove),
+        shadow: !sp.mega && !!item.shadow, ...(sp.mega ? { mega: true } : {}),
       });
       if (item.url) URL.revokeObjectURL(item.url);
       scans.splice(idx, 1);
@@ -682,10 +728,34 @@
   function renderSettings() {
     const s = S.settings;
     $('set-weather').value = s.weather; $('set-friend').value = s.friendship;
-    $('set-players').value = s.players; $('set-iter').value = s.iterations; $('set-relobby').value = s.relobby;
+    $('set-others').value = s.others; $('set-relobby').value = s.relobby;
+    $('set-party').value = s.partySize; $('set-dodge').checked = !!s.dodge; $('set-dodge-pct').value = s.dodgePct;
+    $('set-mega-only').checked = !!s.megaOnly; $('set-mega-self').checked = !!s.megaSelf;
+    const megas = S.pokemon.filter(p => p.mega);
+    $('set-mega-pick').innerHTML = megas.length
+      ? megas.map(p => `<option value="${p.id}">${esc(pkLabel(p))} · CP ${fmt(pkCP(p))}</option>`).join('')
+      : '<option value="">— no Mega Pokémon yet —</option>';
+    if (megas.some(p => p.id === s.megaId)) $('set-mega-pick').value = s.megaId;
+    $('set-dodge-pct').disabled = !s.dodge;
+    $('mega-pick-wrap').hidden = !s.megaOnly;
+    $('team-slots').classList.toggle('disabled', !!s.megaOnly);
+    const partyNote = s.partySize ? `Party Power: every ${Sim.PARTY_POWER_ATTACKS[s.partySize]} attacks, your next charged attack does double damage (commonly reported numbers, an estimate). ` : '';
+    const total = totalPlayers();
+    $('settings-note').textContent = `${partyNote}Total in raid: ${total} player${total > 1 ? 's' : ''} (you${total > 1 ? ` + ${total - 1} with the same team` : ''}). Each setting is simulated for ${Sim.BATTLES} battles per boss moveset.`;
   }
-  for (const [id, k, isNum] of [['set-weather', 'weather'], ['set-friend', 'friendship', 1], ['set-players', 'players', 1], ['set-iter', 'iterations', 1], ['set-relobby', 'relobby', 1]]) {
-    $(id).addEventListener('change', e => { S.settings[k] = isNum ? num(e.target.value) : e.target.value; save(); });
+  for (const [id, k, kind] of [['set-weather', 'weather'], ['set-friend', 'friendship', 'num'], ['set-others', 'others', 'num'],
+    ['set-relobby', 'relobby', 'num'], ['set-party', 'partySize', 'num'], ['set-dodge', 'dodge', 'bool'], ['set-dodge-pct', 'dodgePct', 'num'],
+    ['set-mega-only', 'megaOnly', 'bool'], ['set-mega-self', 'megaSelf', 'bool'], ['set-mega-pick', 'megaId']]) {
+    $(id).addEventListener('change', e => {
+      S.settings[k] = kind === 'bool' ? e.target.checked : kind === 'num' ? num(e.target.value) : e.target.value;
+      save(); renderSettings();
+    });
+  }
+  // Party Play members are in the same raid, so the player total is at least the party size
+  function totalPlayers() {
+    const s = S.settings;
+    const others = Math.min(19, Math.max(0, Math.round(num(s.others)) || 0));
+    return Math.max(1 + others, num(s.partySize) || 0);
   }
 
   function showError(msg) { $('sim-error').textContent = msg; $('sim-error').hidden = !msg; }
@@ -707,14 +777,21 @@
   }
   function simOptions(team) {
     const s = S.settings;
-    const players = Math.min(20, Math.max(1, Math.round(num(s.players)) || 1));
     return {
       boss: bossForSim(), team, moves: S.moves, weather: s.weather,
       friendship: GO.FRIENDSHIP[s.friendship]?.mult || 1, relobbySec: isNaN(num(s.relobby)) ? 10 : num(s.relobby),
-      players, iterations: Math.min(20000, Math.max(10, Math.round(num(s.iterations)) || 1000)),
+      dodge: { on: !!s.dodge, pct: isNaN(num(s.dodgePct)) ? 50 : num(s.dodgePct) },
+      partySize: num(s.partySize) || 0, megaSelfBoost: !!s.megaSelf,
+      players: totalPlayers(),
     };
   }
   function currentTeam() {
+    if (S.settings.megaOnly) {
+      const megas = S.pokemon.filter(p => p.mega);
+      const m = megas.find(p => p.id === S.settings.megaId) || megas[0];
+      if (!m) throw new Error('"Mega only" is ticked, but you have no Mega Pokémon. Tick "Mega" when scanning or adding one in My Pokémon.');
+      return [m];
+    }
     const team = S.team.map(pkById).filter(Boolean);
     if (!team.length) throw new Error('Choose at least one Pokémon for your battle party.');
     return team;
@@ -728,30 +805,72 @@
   }
 
   const rateClass = r => (r >= 0.9 ? 'good' : r >= 0.5 ? 'warn' : 'bad');
+  const pctRange = d => `${pct(d.min)}–${pct(d.max)}`;
+  function verdict(winRate, players) {
+    if (players === 1) {
+      if (winRate === 0) return { text: 'Unable to solo', cls: 'bad' };
+      if (winRate < 1) return { text: `Solo possible sometimes (${pct(winRate)})`, cls: 'warn' };
+      return { text: 'Can solo', cls: 'good' };
+    }
+    if (winRate === 0) return { text: `Unable to win with ${players} players`, cls: 'bad' };
+    if (winRate < 1) return { text: `Wins sometimes with ${players} players (${pct(winRate)})`, cls: 'warn' };
+    return { text: `Wins with ${players} players`, cls: 'good' };
+  }
 
   $('btn-run').addEventListener('click', () => withBusy(async () => {
     const team = currentTeam();
     const opts = simOptions(team);
     const ctx = Sim.prepare(opts);
-    const r = Sim.runMany(ctx, opts.players, opts.iterations);
-    const log = Sim.sampleLog(ctx, opts.players);
-    renderResults(r, ctx, opts, log);
+    const res = Sim.runAllMovesets(ctx, opts.players);
+    const hardestMs = ctx.movesets.find(m => m.label === res.hardest.moveset);
+    const log = Sim.sampleLog(ctx, opts.players, hardestMs);
+    renderResults(res, ctx, opts, log);
   }));
 
-  function renderResults(r, ctx, opts, log) {
+  function renderResults(res, ctx, opts, log) {
+    const r = res.overall;
     const totalDmg = r.slots.reduce((a, s) => a + s.dmg, 0) || 1;
     const b = opts.boss;
-    const sub = `${esc(b.name)} · ${opts.players} player${opts.players > 1 ? 's' : ''} · ${GO.WEATHER[opts.weather].label} · ${fmt(opts.iterations)} battles`;
+    const P = opts.players;
+    const extras = [
+      S.settings.megaOnly ? `Mega only: ${esc(ctx.megaName)}` : '',
+      ctx.megaName && !S.settings.megaOnly ? `Mega boost from ${esc(ctx.megaName)}` : '',
+      opts.dodge.on ? `dodging ${opts.dodge.pct}%` : '',
+      opts.partySize ? `Party Play (${opts.partySize})` : '',
+    ].filter(Boolean).join(' · ');
+    const sub = `${esc(b.name)} · ${P} player${P > 1 ? 's' : ''} · ${GO.WEATHER[opts.weather].label}${extras ? ' · ' + extras : ''}`;
+    // Overall verdict: driven by the movesets (all fail → unable; some fail → depends on moveset)
+    const allFail = res.rows.every(x => x.winRate === 0), allWin = res.rows.every(x => x.winRate === 1);
+    const head = allFail ? verdict(0, P) : allWin ? verdict(1, P)
+      : { text: `${P === 1 ? 'Solo' : `With ${P} players`}: depends on the boss's moves — hardest is ${esc(res.hardest.moveset)} (${pct(res.hardest.winRate)} wins)`, cls: 'warn' };
+    const ownShare = r.slots.reduce((a, s) => a + s.dmg, 0) / ctx.bossHp;
+
     let html = `<div class="card"><h2>Results <span class="count">${sub}</span></h2>
+      <div class="verdict ${head.cls}">${head.text}</div>
       <div class="stats">
-        <div class="stat"><div class="label">Win rate</div><div class="value ${rateClass(r.winRate)}">${pct(r.winRate, 1)}</div></div>
-        <div class="stat"><div class="label">Avg time to win</div><div class="value">${r.avgWinTime != null ? fmt(r.avgWinTime, 1) + 's' : '—'}</div>
+        <div class="stat"><div class="label">Win rate (all boss movesets)</div><div class="value ${rateClass(r.winRate)}">${pct(r.winRate)}</div></div>
+        <div class="stat"><div class="label">Damage to boss</div><div class="value">${pctRange(r.dmg)}</div>
+          <div class="sub">average ${pct(r.dmg.avg)} of its HP${P > 1 ? ` · your own team ≈ ${pct(ownShare)}` : ''}</div></div>
+        <div class="stat"><div class="label">Avg time to win</div><div class="value">${r.avgWinTime != null ? fmt(r.avgWinTime, 0) + 's' : '—'}</div>
           <div class="sub">of ${fmt(b.time)}s</div></div>
         <div class="stat"><div class="label">Pokémon fainted / player</div><div class="value">${fmt(r.avgDeaths, 1)}</div>
-          <div class="sub">${fmt(r.avgRelobbies, 2)} rejoins per battle</div></div>
-        <div class="stat"><div class="label">Boss HP left when lost</div><div class="value">${r.winRate < 1 ? pct(r.avgHpLeftPct, 0) : '—'}</div></div>
+          <div class="sub">${fmt(r.avgRelobbies, 1)} rejoins per battle${r.dodgeRate != null ? ` · ${pct(r.dodgeRate)} of dodges succeeded` : ''}</div></div>
       </div>
-      <h3>Your party (per player, average per battle)</h3>
+      <h3>If the boss has…</h3>
+      <table><thead><tr><th>Boss moveset</th><th>Result</th><th class="num">Win rate</th><th>Damage to boss</th><th class="num">Avg</th>
+        <th class="num">Time to win</th><th class="num">Faints</th></tr></thead><tbody>
+      ${[...res.rows].sort((x, y) => x.winRate - y.winRate || x.dmg.avg - y.dmg.avg).map(m => {
+        const v = verdict(m.winRate, P);
+        return `<tr><td>${esc(m.moveset)}</td><td><span class="${v.cls}">${v.text}</span></td>
+          <td class="num">${pct(m.winRate)}</td>
+          <td style="width:22%"><div class="bar range"><div class="${rateClass(m.winRate)}" style="left:${(m.dmg.min * 100).toFixed(1)}%;width:${Math.max(1, (m.dmg.max - m.dmg.min) * 100).toFixed(1)}%"></div></div>
+            <span class="sub">${pctRange(m.dmg)}</span></td>
+          <td class="num">${pct(m.dmg.avg)}</td>
+          <td class="num">${m.avgWinTime != null ? fmt(m.avgWinTime, 0) + 's' : '—'}</td><td class="num">${fmt(m.avgDeaths, 1)}</td></tr>`;
+      }).join('')}
+      </tbody></table>
+      <p class="hint">${Sim.BATTLES} battles for each of the boss's ${res.rows.length} possible moveset${res.rows.length > 1 ? 's' : ''}. "Damage to boss" is the share of its HP all players together took off (lowest–highest battle).</p>
+      <h3>Your party (per player, average over all movesets)</h3>
       <table><thead><tr><th>Pokémon</th><th>Moves</th><th class="num">Fast dmg</th><th class="num">Charged dmg</th>
         <th class="num">Damage dealt</th><th>Share</th><th class="num">DPS</th><th class="num">Faints</th></tr></thead><tbody>
       ${r.slots.map((s, i) => {
@@ -761,14 +880,9 @@
           <td class="num">${fmt(s.dmg)}</td><td><div class="bar"><div style="width:${(s.dmg / totalDmg * 100).toFixed(1)}%"></div></div></td>
           <td class="num">${fmt(s.dps, 1)}</td><td class="num">${fmt(s.faints, 2)}</td></tr>`;
       }).join('')}
-      </tbody></table>`;
-    if (r.movesets.length > 1) {
-      html += `<h3>By boss moveset</h3><table><thead><tr><th>Boss moveset</th><th class="num">Battles</th><th>Win rate</th><th class="num">Avg time to win</th></tr></thead><tbody>
-        ${r.movesets.sort((x, y) => x.winRate - y.winRate).map(m => `<tr><td>${esc(m.moveset)}</td><td class="num">${m.n}</td>
-          <td><span class="${rateClass(m.winRate)}">${pct(m.winRate, 1)}</span></td><td class="num">${m.avgWinTime != null ? fmt(m.avgWinTime, 1) + 's' : '—'}</td></tr>`).join('')}
-        </tbody></table>`;
-    }
-    html += `<details><summary>Sample battle log</summary><pre class="log">${esc(log.join('\n'))}</pre></details></div>`;
+      </tbody></table>
+      ${ctx.megaName ? `<p class="hint">Mega boost from your ${esc(ctx.megaName)}: ×1.3 for attacks of its type, ×1.1 for others${S.settings.megaSelf ? ', including its own attacks' : ' (not applied to its own attacks)'}.</p>` : ''}
+      <details><summary>Sample battle log (hardest moveset)</summary><pre class="log">${esc(log.join('\n'))}</pre></details></div>`;
     $('results').innerHTML = html;
     $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -777,29 +891,28 @@
     const team = currentTeam();
     const opts = simOptions(team);
     const ctx = Sim.prepare(opts);
-    const iters = Math.min(opts.iterations, 300);
     const rows = [];
     let streak = 0;
-    for (let n = 1; n <= 20; n++) {
-      const r = Sim.runMany(ctx, n, iters);
-      rows.push({ n, ...r });
+    for (let n = Math.max(1, opts.partySize || 0); n <= 20; n++) {
       $('results').innerHTML = `<div class="card"><h2>How many players?</h2><p class="hint">Simulating ${n} player${n > 1 ? 's' : ''}…</p></div>`;
       await sleep();
-      streak = r.winRate >= 0.99 ? streak + 1 : 0;
+      const res = Sim.runAllMovesets(ctx, n);
+      rows.push({ n, ...res.overall, hardest: res.hardest });
+      streak = res.hardest.winRate >= 0.99 ? streak + 1 : 0;
       if (streak >= 2) break;
     }
-    const firstAt = t => (rows.find(r => r.winRate >= t) || {}).n;
-    const n50 = firstAt(0.5), n90 = firstAt(0.9);
-    $('results').innerHTML = `<div class="card"><h2>How many players? <span class="count">${esc(opts.boss.name)} · everyone uses your party · ${iters} battles each</span></h2>
+    const firstAt = t => (rows.find(r => r.hardest.winRate >= t) || {}).n;
+    const n50 = (rows.find(r => r.winRate >= 0.5) || {}).n, n90 = firstAt(0.9);
+    $('results').innerHTML = `<div class="card"><h2>How many players? <span class="count">${esc(opts.boss.name)} · everyone uses your party · ${Sim.BATTLES} battles per boss moveset</span></h2>
       <div class="stats">
-        <div class="stat"><div class="label">Recommended (≥90% win)</div><div class="value good">${n90 ?? '20+'}</div></div>
-        <div class="stat"><div class="label">Coin flip (≥50% win)</div><div class="value warn">${n50 ?? '20+'}</div></div>
+        <div class="stat"><div class="label">Safe (≥90% win, even vs hardest moveset)</div><div class="value good">${n90 ?? '20+'}</div></div>
+        <div class="stat"><div class="label">Coin flip (≥50% win on average)</div><div class="value warn">${n50 ?? '20+'}</div></div>
       </div>
-      <table><thead><tr><th class="num">Players</th><th>Win rate</th><th class="num"></th><th class="num">Avg time to win</th><th class="num">Faints / player</th></tr></thead><tbody>
+      <table><thead><tr><th class="num">Players</th><th>Win rate (average)</th><th class="num"></th><th class="num">Hardest moveset</th><th>Damage to boss</th><th class="num">Time to win</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td class="num">${r.n}</td>
-        <td style="width:45%"><div class="bar"><div class="${rateClass(r.winRate)}" style="width:${(r.winRate * 100).toFixed(1)}%"></div></div></td>
-        <td class="num">${pct(r.winRate, 0)}</td><td class="num">${r.avgWinTime != null ? fmt(r.avgWinTime, 1) + 's' : '—'}</td>
-        <td class="num">${fmt(r.avgDeaths, 1)}</td></tr>`).join('')}
+        <td style="width:35%"><div class="bar"><div class="${rateClass(r.winRate)}" style="width:${(r.winRate * 100).toFixed(1)}%"></div></div></td>
+        <td class="num">${pct(r.winRate)}</td><td class="num">${pct(r.hardest.winRate)}</td><td>${pctRange(r.dmg)}</td>
+        <td class="num">${r.avgWinTime != null ? fmt(r.avgWinTime, 0) + 's' : '—'}</td></tr>`).join('')}
       </tbody></table></div>`;
   }));
 
@@ -949,7 +1062,7 @@
       P('Gyarados', ['water', 'flying'], 237, 186, 216, 35, 12, 15, 13, waterfall, [hydroPump]),
       P('Sceptile', ['grass', ''], 223, 169, 172, 30, 15, 15, 12, bulletSeed, [frenzyPlant]),
     ];
-    s.settings.players = 2;
+    s.settings.others = 1;
     return s;
   }
 

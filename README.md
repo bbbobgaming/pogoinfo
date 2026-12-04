@@ -12,11 +12,20 @@ Double-click `index.html`, or open the GitHub Pages site. Everything you enter i
 2. **My Pokémon** – the fastest way is **Scan from screenshot**: drop, choose or paste (Ctrl+V) screenshots of your
    Pokémon from the game. The app reads the name, CP, HP, power-up stardust and moves, looks up types and base
    stats, and lists the level/IV combinations that fit. Check the result (type exact IVs from the in-game appraisal
-   if you know them) and press **Save to My Pokémon**. You can also add Pokémon by hand — typing a known name fills
+   if you know them), tick **Mega** if you use it as a Mega (IVs come from the normal form, then it is saved with
+   Mega stats and types) and press **Save to My Pokémon**. You can also add Pokémon by hand — typing a known name fills
    in its types, stats and move list.
 3. **Simulate** – your best 6 Pokémon for the chosen boss are picked automatically (change any slot to set your
-   own; picking a new boss re-picks). Set weather/friendship/players, then *Run simulation* or
-   *How many players do I need?*
+   own; picking a new boss re-picks). Set the conditions, then *Run simulation* or *How many players do I need?*
+   - Each run is 30 battles for **every possible boss moveset**, shown as "if the boss has … the result is …",
+     with the range of the boss's HP taken off (lowest–highest battle) and a verdict such as *Unable to solo*.
+   - **Other players (same team)**: 0 means solo; raise it to see how a group does.
+   - **Party Play** (2–4 people): Party Power doubles your next charged attack after 18/9/6 attacks (commonly
+     reported numbers, an estimate).
+   - **Dodge**: each boss charged attack is dodged with the chance you set; a good dodge takes 25% damage, and
+     every dodge costs 0.5 s.
+   - **Mega only (revive and reuse)**: fight with just your chosen Mega, reviving it each time it faints.
+     Your Mega boosts the party ×1.1 (×1.3 for moves of its type); whether it boosts itself is optional.
 4. **Move data** (advanced) – the attack numbers the simulator uses. Filled in automatically; only edit to fix a value.
 
 Screenshots are read inside your browser (Tesseract.js, loaded once from a CDN) and are never uploaded.
@@ -38,6 +47,7 @@ Double-click **`update-data.cmd`** (about a minute), then reload the page. It re
 - Energy from fast moves and from damage taken; boss gains energy from damage too and fires charged moves at random.
 - Boss attacks every move duration + 1.5–2.5 s; each player fights their own copy of the boss's attacks, shared boss HP.
 - 1 s swap after a faint, configurable rejoin time when the whole party faints, raid timer.
+- Dodging boss charged attacks, Mega boost, Party Power (all optional settings).
 
-Not modelled: dodging, Mega boost to the party, party power, and raid-boss special mechanics.
+Not modelled: other players' Megas and raid-boss special mechanics.
 Shadow raid HP values are estimates — edit them on the Raid Boss tab if you know better.
