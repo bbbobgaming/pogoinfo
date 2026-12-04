@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pokémon GO Raid Simulator</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <h1>Raid Simulator</h1>
+    <nav id="tabs">
+      <button data-tab="boss" class="active">1. Raid Boss</button>
+      <button data-tab="pokemon">2. My Pokémon</button>
+      <button data-tab="moves">3. Moves</button>
+      <button data-tab="sim">4. Simulate</button>
+    </nav>
+    <div class="header-actions">
+      <button id="btn-example" class="ghost" title="Fill in a sample Groudon raid">Load example</button>
+      <button id="btn-export" class="ghost">Export</button>
+      <label class="ghost button">Import<input type="file" id="file-import" accept=".json" hidden></label>
+      <button id="btn-reset" class="ghost danger">Reset</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- BOSS -->
+    <section id="tab-boss" class="tab active">
+      <div class="card">
+        <h2>This month's raid bosses</h2>
+        <div class="row filter-row">
+          <input id="boss-search" placeholder="Search bosses…">
+          <select id="boss-filter">
+            <option value="all">All this month</option>
+            <option value="now">Available now</option>
+            <option value="later">Coming later</option>
+          </select>
+        </div>
+        <div id="boss-picker"></div>
+        <p class="hint" id="boss-data-info"></p>
+      </div>
+      <div class="card" id="boss-details">
+        <h2>Boss details <span class="count">filled in when you pick a boss — you can still edit</span></h2>
+        <div class="grid">
+          <label>Name<input id="boss-name" placeholder="e.g. Groudon"></label>
+          <label>Type 1<select id="boss-type1" class="type-select"></select></label>
+          <label>Type 2<select id="boss-type2" class="type-select" data-optional="1"></select></label>
+          <label>Base Attack<input id="boss-atk" type="number" min="1"></label>
+          <label>Base Defense<input id="boss-def" type="number" min="1"></label>
+          <label>Raid tier<select id="boss-tier"></select></label>
+          <label>Boss HP<input id="boss-hp" type="number" min="1"></label>
+          <label>Boss CP multiplier<input id="boss-cpm" type="number" step="0.0001" min="0.01"></label>
+          <label>Time limit (s)<input id="boss-time" type="number" min="10"></label>
+        </div>
+        <p class="hint" id="boss-summary"></p>
+        <div class="two-col">
+          <div>
+            <h3>Possible fast moves</h3>
+            <div id="boss-fast" class="checklist"></div>
+          </div>
+          <div>
+            <h3>Possible charged moves</h3>
+            <div id="boss-charged" class="checklist"></div>
+          </div>
+        </div>
+        <p class="hint">Tick every move the boss might have — each simulated battle picks one fast and one charged move at random.
+          Tick just one of each if you already know its moveset. Moves are created in the <a href="#" data-goto="moves">Moves</a> tab.</p>
+      </div>
+    </section>
+
+    <!-- MY POKEMON -->
+    <section id="tab-pokemon" class="tab">
+      <div class="card">
+        <h2 id="pk-form-title">Add Pokémon</h2>
+        <div class="grid">
+          <label>Name<input id="pk-name" placeholder="e.g. Kyogre"></label>
+          <label>Type 1<select id="pk-type1" class="type-select"></select></label>
+          <label>Type 2<select id="pk-type2" class="type-select" data-optional="1"></select></label>
+          <label>Base Attack<input id="pk-atk" type="number" min="1"></label>
+          <label>Base Defense<input id="pk-def" type="number" min="1"></label>
+          <label>Base Stamina<input id="pk-sta" type="number" min="1"></label>
+          <label>Level<input id="pk-level" type="number" min="1" max="55" step="0.5" value="40"></label>
+          <label>Attack IV<input id="pk-iva" type="number" min="0" max="15" value="15"></label>
+          <label>Defense IV<input id="pk-ivd" type="number" min="0" max="15" value="15"></label>
+          <label>Stamina IV<input id="pk-ivs" type="number" min="0" max="15" value="15"></label>
+          <label>Fast move<select id="pk-fast"></select></label>
+          <label>Charged move<select id="pk-charged1"></select></label>
+          <label>2nd charged move<select id="pk-charged2"></select></label>
+          <label class="check"><input id="pk-shadow" type="checkbox"> Shadow (+20% atk, −17% def)</label>
+        </div>
+        <p class="hint" id="pk-preview"></p>
+        <div class="row">
+          <button id="pk-save" class="primary">Add Pokémon</button>
+          <button id="pk-cancel" class="ghost" hidden>Cancel edit</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>My Pokémon <span class="count" id="pk-count"></span></h2>
+        <div id="pk-list"></div>
+      </div>
+    </section>
+
+    <!-- MOVES -->
+    <section id="tab-moves" class="tab">
+      <div class="card">
+        <h2 id="mv-form-title">Add Move</h2>
+        <div class="grid">
+          <label>Name<input id="mv-name" placeholder="e.g. Waterfall"></label>
+          <label>Type<select id="mv-type" class="type-select"></select></label>
+          <label>Kind<select id="mv-kind"><option value="fast">Fast move</option><option value="charged">Charged move</option></select></label>
+          <label>Power (raid/PvE)<input id="mv-power" type="number" min="0" step="0.5"></label>
+          <label><span id="mv-energy-label">Energy gained</span><input id="mv-energy" type="number" min="0"></label>
+          <label>Duration (s)<input id="mv-duration" type="number" min="0.1" step="0.1"></label>
+          <label>Damage delay (s, optional)<input id="mv-window" type="number" min="0" step="0.05" placeholder="auto"></label>
+        </div>
+        <p class="hint">Use raid (PvE) values, not PvP. Charged move energy cost is usually 33, 50 or 100.
+          "Damage delay" is when the hit lands after the move starts; leave it blank to estimate.</p>
+        <div class="row">
+          <button id="mv-save" class="primary">Add Move</button>
+          <button id="mv-cancel" class="ghost" hidden>Cancel edit</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Moves <span class="count" id="mv-count"></span></h2>
+        <div id="mv-list"></div>
+      </div>
+    </section>
+
+    <!-- SIMULATE -->
+    <section id="tab-sim" class="tab">
+      <div class="card">
+        <h2>Battle Party</h2>
+        <div id="team-slots" class="team-slots"></div>
+        <div class="row">
+          <button id="btn-autopick" class="ghost">Auto-pick best 6 vs this boss</button>
+          <button id="btn-rank" class="ghost">Rank all my Pokémon</button>
+          <button id="btn-clear-team" class="ghost">Clear party</button>
+        </div>
+        <div id="rank-out"></div>
+      </div>
+      <div class="card">
+        <h2>Conditions</h2>
+        <div class="grid">
+          <label>Weather<select id="set-weather"></select></label>
+          <label>Friendship<select id="set-friend"></select></label>
+          <label>Players (same team each)<input id="set-players" type="number" min="1" max="20" value="1"></label>
+          <label>Battles to simulate<input id="set-iter" type="number" min="10" max="20000" step="10" value="1000"></label>
+          <label>Rejoin time after team faints (s)<input id="set-relobby" type="number" min="0" max="60" value="10"></label>
+        </div>
+        <div class="row">
+          <button id="btn-run" class="primary">Run simulation</button>
+          <button id="btn-players" class="ghost">How many players do I need?</button>
+        </div>
+        <p class="error" id="sim-error" hidden></p>
+      </div>
+      <div id="results"></div>
+    </section>
+  </main>
+
+  <script src="data/bosses.js"></script>
+  <script src="js/constants.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
