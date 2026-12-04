@@ -97,6 +97,34 @@ td.actions { white-space: nowrap; text-align: right; }
 .boss-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .tier-tag { font-size: 11px; font-weight: 700; color: var(--warn); }
 
+.boss-card img { width: 56px; height: 56px; object-fit: contain; align-self: flex-end; margin: -4px 0 -26px; }
+.boss-card .bname { padding-right: 56px; }
+.boss-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.boss-head h2 { margin: 0; }
+.boss-head img { width: 64px; height: 64px; object-fit: contain; }
+
+.dropzone {
+  display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; cursor: pointer;
+  border: 2px dashed var(--line); border-radius: var(--radius); padding: 22px; color: var(--muted); font-size: 13px;
+}
+.dropzone b { color: var(--text); font-size: 14px; }
+.dropzone.over, .dropzone:hover { border-color: var(--accent); }
+.scan-item { display: grid; grid-template-columns: 120px 1fr; gap: 16px; border-top: 1px solid var(--line); padding: 16px 0 6px; margin-top: 14px; }
+.scan-item img.thumb { width: 120px; border-radius: 8px; border: 1px solid var(--line); }
+.scan-item .status { color: var(--muted); }
+.scan-item .found { font-size: 12.5px; margin: 8px 0 0; color: var(--muted); }
+.scan-item .found b { color: var(--text); }
+.scan-item select.cand { width: 100%; }
+.scan-item details { margin-top: 8px; }
+.scan-item pre { white-space: pre-wrap; font-size: 11px; max-height: 200px; overflow: auto; background: #0b0f19; padding: 8px; border-radius: 6px; }
+@media (max-width: 600px) { .scan-item { grid-template-columns: 1fr; } .scan-item img.thumb { width: 100px; } }
+
+footer { max-width: 1100px; margin: 0 auto; padding: 0 24px 30px; color: var(--muted); font-size: 11.5px; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; max-width: 520px; }
+dialog::backdrop { background: rgba(0, 0, 0, .55); }
+#btn-file.linked { color: var(--good); }
+#btn-file.warn { color: var(--warn); }
+
 .team-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 @media (max-width: 800px) { .team-slots { grid-template-columns: 1fr 1fr; } }
 .team-slots label { min-width: 0; }

@@ -16,6 +16,7 @@
       <button data-tab="sim">4. Simulate</button>
     </nav>
     <div class="header-actions">
+      <button id="btn-file" class="ghost" hidden>Data file</button>
       <button id="btn-example" class="ghost" title="Fill in a sample Groudon raid">Load example</button>
       <button id="btn-export" class="ghost">Export</button>
       <label class="ghost button">Import<input type="file" id="file-import" accept=".json" hidden></label>
@@ -40,7 +41,10 @@
         <p class="hint" id="boss-data-info"></p>
       </div>
       <div class="card" id="boss-details">
-        <h2>Boss details <span class="count">filled in when you pick a boss — you can still edit</span></h2>
+        <div class="boss-head">
+          <img id="boss-img" alt="" hidden referrerpolicy="no-referrer">
+          <h2>Boss details <span class="count">filled in when you pick a boss — you can still edit</span></h2>
+        </div>
         <div class="grid">
           <label>Name<input id="boss-name" placeholder="e.g. Groudon"></label>
           <label>Type 1<select id="boss-type1" class="type-select"></select></label>
@@ -71,9 +75,20 @@
     <!-- MY POKEMON -->
     <section id="tab-pokemon" class="tab">
       <div class="card">
+        <h2>Scan from screenshot</h2>
+        <label class="dropzone" id="scan-drop">
+          <input type="file" id="scan-files" accept="image/*" multiple hidden>
+          <b>Drop screenshots here, click to choose, or paste (Ctrl+V)</b>
+          <span>One screenshot per Pokémon: open it in Pokémon GO so CP, name, HP, the power-up cost and its moves are visible.
+            Each screenshot becomes one Pokémon you can check before saving.</span>
+        </label>
+        <p class="hint" id="scan-note"></p>
+        <div id="scan-list"></div>
+      </div>
+      <div class="card">
         <h2 id="pk-form-title">Add Pokémon</h2>
         <div class="grid">
-          <label>Name<input id="pk-name" placeholder="e.g. Kyogre"></label>
+          <label>Name<input id="pk-name" placeholder="e.g. Kyogre" list="species-list" autocomplete="off"></label>
           <label>Type 1<select id="pk-type1" class="type-select"></select></label>
           <label>Type 2<select id="pk-type2" class="type-select" data-optional="1"></select></label>
           <label>Base Attack<input id="pk-atk" type="number" min="1"></label>
@@ -157,9 +172,32 @@
     </section>
   </main>
 
+  <footer>
+    Fan-made tool for personal, non-commercial use. Not affiliated with Niantic, Nintendo, The Pokémon Company or Leek Duck.
+    Pokémon names and pictures belong to their owners; boss pictures are linked from Leek Duck, not copied here.
+  </footer>
+
+  <datalist id="species-list"></datalist>
+
+  <dialog id="file-dialog">
+    <h2>Data file on this computer</h2>
+    <p class="hint" id="file-status"></p>
+    <p class="hint">Once linked, every change is saved to this file automatically (plus in the browser as before).
+      Works in Chrome and Edge on a computer.</p>
+    <div class="row">
+      <button id="file-new" class="primary">Create new file…</button>
+      <button id="file-open">Open existing file…</button>
+      <button id="file-unlink" class="danger">Unlink</button>
+      <button id="file-close" class="ghost">Close</button>
+    </div>
+  </dialog>
+
   <script src="data/bosses.js"></script>
+  <script src="data/pokedex.js"></script>
   <script src="js/constants.js"></script>
   <script src="js/sim.js"></script>
+  <script src="js/scanner.js"></script>
+  <script src="js/filestore.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

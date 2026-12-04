@@ -29,10 +29,34 @@
     return defaultState();
   }
   let S = loadState();
-  const save = () => localStorage.setItem(STORE, JSON.stringify(S));
+  const save = () => {
+    localStorage.setItem(STORE, JSON.stringify(S));
+    FileStore.schedule(S);
+  };
   const moveById = id => S.moves.find(m => m.id === id);
   const pkById = id => S.pokemon.find(p => p.id === id);
   const moveName = id => (moveById(id) || {}).name || '?';
+  function normalizeState(data) {
+    if (!data || !Array.isArray(data.moves) || !Array.isArray(data.pokemon)) throw new Error('Not a Raid Simulator data file.');
+    const d = defaultState();
+    return { ...d, ...data, boss: { ...d.boss, ...data.boss }, settings: { ...d.settings, ...data.settings } };
+  }
+
+  /* ---------- Pokédex lookup (data/pokedex.js) ---------- */
+  const DEX = window.POKEDEX;
+  const dexByName = new Map(DEX ? DEX.pokemon.map(p => [p.n.toLowerCase(), p]) : []);
+  if (DEX) $('species-list').innerHTML = DEX.pokemon.map(p => `<option value="${esc(p.n)}">`).join('');
+  /* Reuse a move from your Moves list with the same name, or add it. */
+  function ensureMove(m) {
+    let mine = S.moves.find(x => x.kind === m.kind && x.name.toLowerCase() === m.name.toLowerCase());
+    if (!mine) {
+      mine = { id: uid(), name: m.name, type: m.type, kind: m.kind, power: m.power, energy: m.energy, duration: m.duration, window: m.window };
+      S.moves.push(mine);
+    }
+    return mine.id;
+  }
+  const ensureDexMove = id => ensureMove(DEX.moves[id]);
+  const resolveMoveValue = v => (v && v.startsWith('dex:') ? ensureDexMove(v.slice(4)) : v);
 
   /* ---------- tabs ---------- */
   function showTab(name) {
@@ -64,6 +88,9 @@
     $('boss-type1').value = b.types[0] || '';
     $('boss-type2').value = b.types[1] || '';
     $('boss-tier').value = b.tier;
+    const im = $('boss-img');
+    im.hidden = !b.image;
+    if (b.image) { im.onerror = () => (im.hidden = true); im.src = b.image; }
     renderBossMoves();
     renderBossSummary();
   }
@@ -88,7 +115,11 @@
     }
   }
   for (const [id, k] of Object.entries(bossFields)) {
-    $(id).addEventListener('input', e => { S.boss[k] = id === 'boss-name' ? e.target.value : e.target.value; save(); renderBossSummary(); });
+    $(id).addEventListener('input', e => {
+      S.boss[k] = e.target.value;
+      if (id === 'boss-name') { S.boss.image = null; $('boss-img').hidden = true; } // picture no longer matches
+      save(); renderBossSummary();
+    });
   }
   $('boss-type1').addEventListener('change', e => { S.boss.types[0] = e.target.value; save(); });
   $('boss-type2').addEventListener('change', e => { S.boss.types[1] = e.target.value; save(); });
@@ -148,6 +179,7 @@
       return `<h3>${title}</h3><div class="boss-grid">${items.map(({ b, i, st }) => `
         <button class="boss-card ${S.boss.name === b.name ? 'selected' : ''}" data-boss="${i}">
           <span class="tier-tag">${esc((GO.TIERS[b.tier] || {}).label || b.tier)}</span>
+          ${b.image ? `<img src="${esc(b.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
           <span class="bname">${esc(b.name)}</span>
           <span>${arr(b.types).map(typeBadge).join('')}</span>
           <span class="bmeta">${esc(st.label)}</span>
@@ -156,25 +188,18 @@
     $('boss-picker').innerHTML = html || '<div class="empty">No bosses match.</div>';
     const ageDays = Math.floor((Date.now() - new Date(BD.generated.replace(' ', 'T'))) / 864e5);
     $('boss-data-info').innerHTML = `Boss list updated ${esc(BD.generated)}${ageDays > 0 ? ` (${ageDays} day${ageDays > 1 ? 's' : ''} ago)` : ''}.
-      Double-click <b>update-bosses.cmd</b> to refresh it when the rotation changes. ${esc(BD.source || '')}`;
+      Double-click <b>update-data.cmd</b> to refresh it when the rotation changes. ${esc(BD.source || '')}`;
   }
 
   function applyBoss(b) {
     const ids = { fast: [], charged: [] };
-    for (const m of [...arr(b.fastMoves), ...arr(b.chargedMoves)]) {
-      let mine = S.moves.find(x => x.kind === m.kind && x.name.toLowerCase() === m.name.toLowerCase());
-      if (!mine) {
-        mine = { id: uid(), name: m.name, type: m.type, kind: m.kind, power: m.power, energy: m.energy, duration: m.duration, window: m.window };
-        S.moves.push(mine);
-      }
-      ids[m.kind].push(mine.id);
-    }
+    for (const m of [...arr(b.fastMoves), ...arr(b.chargedMoves)]) ids[m.kind].push(ensureMove(m));
     const t = GO.TIERS[b.tier] || GO.TIERS.t5;
     const types = arr(b.types);
     S.boss = {
       name: b.name, types: [types[0] || '', types[1] || ''], atk: b.atk, def: b.def,
       tier: GO.TIERS[b.tier] ? b.tier : 'custom', hp: t.hp, cpm: t.cpm, time: t.time,
-      fastMoves: ids.fast, chargedMoves: ids.charged,
+      fastMoves: ids.fast, chargedMoves: ids.charged, image: b.image || null,
     };
     save();
     renderAll();
@@ -271,16 +296,40 @@
 
   /* ---------- MY POKEMON ---------- */
   let editingPk = null;
+  /* Move dropdowns: if the name matches a Pokédex entry, its own move pool comes first
+     (moves not yet in your list get a "dex:" value and are added when you save). */
   function fillMoveSelects() {
-    const opts = (kind, empty) => `<option value="">${empty}</option>` +
-      S.moves.filter(m => m.kind === kind).sort((a, b) => a.name.localeCompare(b.name))
-        .map(m => `<option value="${m.id}">${esc(m.name)} (${cap(m.type)})</option>`).join('');
+    const sp = dexByName.get($('pk-name').value.trim().toLowerCase());
     for (const [id, kind, empty] of [['pk-fast', 'fast', '— choose —'], ['pk-charged1', 'charged', '— choose —'], ['pk-charged2', 'charged', '— none —']]) {
       const v = $(id).value;
-      $(id).innerHTML = opts(kind, empty);
+      const own = S.moves.filter(m => m.kind === kind).sort((a, b) => a.name.localeCompare(b.name));
+      let html = `<option value="">${empty}</option>`;
+      if (sp) {
+        const pool = (kind === 'fast' ? sp.f : sp.c).map(mid => DEX.moves[mid]);
+        const poolNames = new Set(pool.map(m => m.name.toLowerCase()));
+        html += `<optgroup label="${esc(sp.n)} can learn">` + pool.map(m => {
+          const mine = own.find(x => x.name.toLowerCase() === m.name.toLowerCase());
+          const mid = (kind === 'fast' ? sp.f : sp.c)[pool.indexOf(m)];
+          return `<option value="${mine ? mine.id : 'dex:' + mid}">${esc(m.name)} (${cap(m.type)})</option>`;
+        }).join('') + '</optgroup>';
+        const rest = own.filter(m => !poolNames.has(m.name.toLowerCase()));
+        if (rest.length) html += `<optgroup label="Other moves in your list">${rest.map(m => `<option value="${m.id}">${esc(m.name)} (${cap(m.type)})</option>`).join('')}</optgroup>`;
+      } else {
+        html += own.map(m => `<option value="${m.id}">${esc(m.name)} (${cap(m.type)})</option>`).join('');
+      }
+      $(id).innerHTML = html;
       $(id).value = v;
     }
   }
+  // Picking a known Pokémon name fills in its types and base stats
+  $('pk-name').addEventListener('input', () => {
+    const sp = dexByName.get($('pk-name').value.trim().toLowerCase());
+    if (sp) {
+      $('pk-type1').value = sp.t[0] || ''; $('pk-type2').value = sp.t[1] || '';
+      $('pk-atk').value = sp.a; $('pk-def').value = sp.df; $('pk-sta').value = sp.s;
+    }
+    fillMoveSelects();
+  });
   function readPkForm() {
     return {
       name: $('pk-name').value.trim(), types: [$('pk-type1').value, $('pk-type2').value],
@@ -329,6 +378,7 @@
     $('pk-name').value = p.name; $('pk-type1').value = p.types[0] || ''; $('pk-type2').value = p.types[1] || '';
     $('pk-atk').value = p.atk; $('pk-def').value = p.def; $('pk-sta').value = p.sta;
     $('pk-level').value = p.level; $('pk-iva').value = p.ivA; $('pk-ivd').value = p.ivD; $('pk-ivs').value = p.ivS;
+    fillMoveSelects();
     $('pk-fast').value = p.fast || ''; $('pk-charged1').value = p.charged[0] || ''; $('pk-charged2').value = p.charged[1] || '';
     $('pk-shadow').checked = !!p.shadow;
     $('pk-form-title').textContent = asCopy ? `Add another ${p.name}` : `Edit ${p.name}`;
@@ -342,6 +392,8 @@
     const p = readPkForm();
     const errs = pkValid(p);
     if (errs.length) { alert('Please check: ' + errs.join(', ')); return; }
+    p.fast = resolveMoveValue(p.fast);
+    p.charged = p.charged.map(resolveMoveValue);
     if (editingPk) Object.assign(pkById(editingPk), p);
     else S.pokemon.push({ id: uid(), ...p });
     save(); clearPkForm(); renderAll();
@@ -378,6 +430,205 @@
       S.team = S.team.map(t => (t === id ? '' : t));
       save(); renderAll();
     }
+  });
+
+  /* ---------- SCAN SCREENSHOTS ---------- */
+  const scans = [];
+  let scanQueue = Promise.resolve();
+  $('scan-note').innerHTML = Scanner.available
+    ? 'Screenshots are read inside your browser and never uploaded. The first scan downloads the text reader (a few MB) once. Always check the result before saving.'
+    : 'Pokémon lookup data is missing — double-click <b>update-data.cmd</b> in the app folder, then reload.';
+
+  function addScanFiles(files, into) {
+    if (!Scanner.available) { alert('Pokémon lookup data is missing — run update-data.cmd first.'); return; }
+    for (const f of files) {
+      if (!f.type.startsWith('image/')) continue;
+      const item = into || { id: uid(), texts: [], read: {}, status: 'Waiting…', busy: true, charged: [] };
+      if (!into) scans.unshift(item);
+      item.busy = true; item.status = 'Waiting…';
+      renderScans();
+      scanQueue = scanQueue.then(() => runScan(item, f, !!into));
+    }
+  }
+
+  async function runScan(item, file, extra) {
+    try {
+      item.status = 'Loading reader…'; updateScanStatus(item);
+      const r = await Scanner.ocr(file, (st, p) => {
+        item.status = `${cap(st)}${p ? ' ' + Math.round(p * 100) + '%' : ''}`;
+        updateScanStatus(item);
+      });
+      if (!item.url) item.url = r.url; else URL.revokeObjectURL(r.url);
+      item.texts.push(r.text);
+      const p = Scanner.parse(item.texts.join('\n'));
+      item.read = p;
+      const fill = (k, v) => { if (v != null && v !== '' && (!extra || item[k] == null || item[k] === '')) item[k] = v; };
+      fill('sp', p.species); fill('cp', p.cp); fill('hp', p.hp); fill('dust', p.dust); fill('fast', p.fast);
+      if (!extra || !item.charged.length) item.charged = p.charged;
+      if (!extra) item.shadow = p.shadow;
+      recomputeCandidates(item);
+      item.status = '';
+    } catch (e) {
+      item.status = 'Could not read this screenshot: ' + e.message;
+      console.error(e);
+    }
+    item.busy = false;
+    renderScans();
+  }
+
+  function recomputeCandidates(item) {
+    item.cands = Scanner.solve(item.sp, item.cp, item.hp, item.dust);
+    item.manualIV = false;
+    if (item.cands.length) {
+      // default to the middle of the possible IVs; the dropdown shows the rest
+      const bySum = [...item.cands].sort((x, y) => (x.a + x.d + x.s) - (y.a + y.d + y.s));
+      item.pick = item.cands.indexOf(bySum[Math.floor(bySum.length / 2)]);
+      Object.assign(item, candValues(item.cands[item.pick]));
+    } else item.pick = -1;
+  }
+  const candValues = c => ({ level: c.level, ivA: c.a, ivD: c.d, ivS: c.s });
+
+  function updateScanStatus(item) {
+    const el = document.querySelector(`[data-scan="${item.id}"] .status`);
+    if (el) el.textContent = item.status;
+  }
+
+  function moveOptions(item, kind, value, empty) {
+    const ids = item.sp ? (kind === 'fast' ? item.sp.f : item.sp.c) : [];
+    return `<option value="">${empty}</option>` + ids.map(id =>
+      `<option value="${id}" ${id === value ? 'selected' : ''}>${esc(DEX.moves[id].name)} (${cap(DEX.moves[id].type)})</option>`).join('');
+  }
+
+  function renderScans() {
+    $('scan-list').innerHTML = scans.map(item => {
+      const r = item.read || {};
+      const sp = item.sp;
+      const cands = item.cands || [];
+      const ivPct = c => Math.round((c.a + c.d + c.s) / 45 * 100);
+      const candHtml = cands.length
+        ? cands.slice(0, 400).map((c, i) => `<option value="${i}" ${i === item.pick ? 'selected' : ''}>Level ${c.level} · ${c.a}/${c.d}/${c.s} (${ivPct(c)}%)</option>`).join('') +
+          (item.manualIV ? '<option value="-1" selected>Your own values (below)</option>' : '')
+        : `<option value="-1">${sp && item.cp ? 'No match — check species, CP and HP' : 'Need species and CP'}</option>`;
+      const levels = cands.length ? [...new Set(cands.map(c => c.level))] : [];
+      const summary = cands.length
+        ? `${cands.length} possible combination${cands.length > 1 ? 's' : ''}, level ${levels[0]}${levels.length > 1 ? '–' + levels[levels.length - 1] : ''}, IV ${Math.min(...cands.map(ivPct))}–${Math.max(...cands.map(ivPct))}%. For exact IVs, use the in-game appraisal and type them below.`
+        : '';
+      return `<div class="scan-item" data-scan="${item.id}">
+        ${item.url ? `<img class="thumb" src="${item.url}" alt="screenshot">` : '<div></div>'}
+        <div>
+          <div class="status">${esc(item.status || '')}</div>
+          ${item.busy && !item.texts.length ? '' : `
+          <div class="grid">
+            <label>Pokémon<input data-f="species" list="species-list" autocomplete="off" value="${esc(sp ? sp.n : '')}" placeholder="type to search"></label>
+            <label>CP<input data-f="cp" type="number" value="${item.cp ?? ''}"></label>
+            <label>Max HP<input data-f="hp" type="number" value="${item.hp ?? ''}"></label>
+            <label>Power-up stardust<input data-f="dust" type="number" value="${item.dust ?? ''}"></label>
+            <label class="check"><input data-f="shadow" type="checkbox" ${item.shadow ? 'checked' : ''}> Shadow</label>
+          </div>
+          <h3>Level &amp; IVs</h3>
+          <select class="cand" data-f="cand">${candHtml}</select>
+          <p class="hint">${summary}</p>
+          <div class="grid">
+            <label>Level<input data-f="level" type="number" step="0.5" min="1" max="55" value="${item.level ?? ''}"></label>
+            <label>Attack IV<input data-f="ivA" type="number" min="0" max="15" value="${item.ivA ?? ''}"></label>
+            <label>Defense IV<input data-f="ivD" type="number" min="0" max="15" value="${item.ivD ?? ''}"></label>
+            <label>Stamina IV<input data-f="ivS" type="number" min="0" max="15" value="${item.ivS ?? ''}"></label>
+          </div>
+          <h3>Moves</h3>
+          <div class="grid">
+            <label>Fast move<select data-f="fast">${moveOptions(item, 'fast', item.fast, '— choose —')}</select></label>
+            <label>Charged move<select data-f="c1">${moveOptions(item, 'charged', item.charged[0], '— choose —')}</select></label>
+            <label>2nd charged move<select data-f="c2">${moveOptions(item, 'charged', item.charged[1], '— none —')}</select></label>
+          </div>
+          <p class="found">Read from screenshot: name <b>${esc(r.species ? r.species.n : '?')}</b> · CP <b>${r.cp ?? '?'}</b> · HP <b>${r.hp ?? '?'}</b>
+            · stardust <b>${r.dust ?? '?'}</b> · types <b>${(r.types || []).join('/') || '?'}</b> · moves <b>${[r.fast, ...(r.charged || [])].filter(Boolean).map(id => DEX.moves[id].name).join(', ') || '?'}</b></p>
+          <div class="row">
+            <button class="primary" data-act="save" ${item.busy ? 'disabled' : ''}>Save to My Pokémon</button>
+            <label class="button ghost">Add another screenshot (e.g. moves)<input type="file" accept="image/*" data-act="more" hidden></label>
+            <button class="ghost danger" data-act="discard">Discard</button>
+          </div>
+          <details><summary>What the reader saw</summary><pre>${esc(item.texts.join('\n-----\n'))}</pre></details>`}
+        </div></div>`;
+    }).join('');
+  }
+
+  $('scan-list').addEventListener('change', e => {
+    const box = e.target.closest('[data-scan]');
+    if (!box) return;
+    const item = scans.find(s => s.id === box.dataset.scan);
+    const f = e.target.dataset.f, v = e.target.value;
+    if (e.target.dataset.act === 'more') { addScanFiles(e.target.files, item); return; }
+    if (!f) return;
+    if (f === 'species') {
+      item.sp = dexByName.get(v.trim().toLowerCase()) || null;
+      if (item.sp) {
+        if (!item.sp.f.includes(item.fast)) item.fast = '';
+        item.charged = item.charged.filter(c => item.sp.c.includes(c));
+      }
+      recomputeCandidates(item);
+    } else if (['cp', 'hp', 'dust'].includes(f)) {
+      item[f] = v === '' ? null : Number(v);
+      recomputeCandidates(item);
+    } else if (f === 'shadow') item.shadow = e.target.checked;
+    else if (f === 'cand') {
+      item.pick = Number(v);
+      if (item.pick >= 0) { Object.assign(item, candValues(item.cands[item.pick])); item.manualIV = false; }
+    } else if (['level', 'ivA', 'ivD', 'ivS'].includes(f)) {
+      item[f] = v === '' ? null : Number(v);
+      item.manualIV = true; item.pick = -1;
+      // with IVs known (from appraisal), CP pins down the level
+      if (f !== 'level' && item.sp && item.cp && [item.ivA, item.ivD, item.ivS].every(x => x != null)) {
+        const lv = Scanner.levelFor(item.sp, item.cp, item.ivA, item.ivD, item.ivS);
+        if (lv) item.level = lv;
+      }
+    } else if (f === 'fast') item.fast = v;
+    else if (f === 'c1') item.charged = [v, item.charged[1]].filter(Boolean);
+    else if (f === 'c2') item.charged = [item.charged[0], v].filter(Boolean);
+    renderScans();
+  });
+
+  $('scan-list').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const box = btn.closest('[data-scan]');
+    const idx = scans.findIndex(s => s.id === box.dataset.scan);
+    const item = scans[idx];
+    if (btn.dataset.act === 'discard') {
+      if (item.url) URL.revokeObjectURL(item.url);
+      scans.splice(idx, 1);
+      renderScans();
+    }
+    if (btn.dataset.act === 'save') {
+      const errs = [];
+      if (!item.sp) errs.push('Pokémon');
+      if (!(item.level >= 1 && item.level <= 55)) errs.push('level');
+      for (const k of ['ivA', 'ivD', 'ivS']) if (!(item[k] >= 0 && item[k] <= 15)) errs.push(k.replace('iv', '') + ' IV');
+      if (!item.fast) errs.push('fast move');
+      if (!item.charged.length) errs.push('charged move');
+      if (errs.length) { alert('Please fill in: ' + errs.join(', ')); return; }
+      const sp = item.sp;
+      S.pokemon.push({
+        id: uid(), name: sp.n, types: [sp.t[0] || '', sp.t[1] || ''], atk: sp.a, def: sp.df, sta: sp.s,
+        level: item.level, ivA: item.ivA, ivD: item.ivD, ivS: item.ivS,
+        fast: ensureDexMove(item.fast), charged: item.charged.map(ensureDexMove), shadow: !!item.shadow,
+      });
+      if (item.url) URL.revokeObjectURL(item.url);
+      scans.splice(idx, 1);
+      save(); renderScans(); renderAll();
+    }
+  });
+
+  $('scan-files').addEventListener('change', e => { addScanFiles(e.target.files); e.target.value = ''; });
+  const drop = $('scan-drop');
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => addScanFiles(e.dataTransfer.files));
+  document.addEventListener('paste', e => {
+    const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
+    if (!files.length) return;
+    e.preventDefault();
+    showTab('pokemon');
+    addScanFiles(files);
   });
 
   /* ---------- SIMULATE ---------- */
@@ -574,11 +825,9 @@
     e.target.value = '';
     if (!f) return;
     try {
-      const data = JSON.parse(await f.text());
-      if (!Array.isArray(data.moves) || !Array.isArray(data.pokemon)) throw new Error('Not a Raid Simulator export file.');
+      const data = normalizeState(JSON.parse(await f.text()));
       if (!confirm('Replace everything with the imported data?')) return;
-      const d = defaultState();
-      S = { ...d, ...data, boss: { ...d.boss, ...data.boss }, settings: { ...d.settings, ...data.settings } };
+      S = data;
       save(); renderAll();
     } catch (err) { alert('Import failed: ' + err.message); }
   });
@@ -590,6 +839,47 @@
     if ((S.moves.length || S.pokemon.length) && !confirm('Replace your current data with the Groudon example?')) return;
     S = exampleState(); save(); clearPkForm(); clearMoveForm(); $('results').innerHTML = ''; $('rank-out').innerHTML = ''; renderAll();
   });
+
+  /* ---------- data file on this computer ---------- */
+  function renderFileButton(st) {
+    const b = $('btn-file');
+    b.hidden = !st.supported;
+    b.classList.toggle('linked', st.linked && st.granted);
+    b.classList.toggle('warn', st.linked && !st.granted);
+    b.textContent = !st.linked ? 'Save to file…' : st.granted ? `Saving to ${st.name}` : `Reconnect ${st.name}`;
+    b.title = st.linked && !st.granted ? 'Click to let the browser keep saving to this file' : 'Data file settings';
+    $('file-status').textContent = !st.linked ? 'No file linked yet.'
+      : st.granted ? `Linked to ${st.name} — every change is saved to it.${st.error ? ' Last error: ' + st.error : ''}`
+        : `Linked to ${st.name}, but the browser needs your OK again (it asks after a restart).`;
+    $('file-unlink').hidden = !st.linked;
+  }
+  FileStore.onChange(renderFileButton);
+  FileStore.init();
+  const fileErr = e => { if (e.name !== 'AbortError') alert('File error: ' + e.message); };
+  $('btn-file').addEventListener('click', async () => {
+    const st = FileStore.status();
+    if (st.linked && !st.granted) {
+      try { if (await FileStore.reconnect()) FileStore.schedule(S); } catch (e) { fileErr(e); }
+      return;
+    }
+    $('file-dialog').showModal();
+  });
+  $('file-close').addEventListener('click', () => $('file-dialog').close());
+  $('file-new').addEventListener('click', async () => {
+    try { await FileStore.createNew(S); $('file-dialog').close(); } catch (e) { fileErr(e); }
+  });
+  $('file-open').addEventListener('click', async () => {
+    try {
+      const data = normalizeState(await FileStore.openExisting());
+      if (confirm(`Load ${data.pokemon.length} Pokémon and ${data.moves.length} moves from this file? This replaces what is in the app now.`)) {
+        S = data; save(); renderAll();
+      } else {
+        await FileStore.unlink(); // don't overwrite a file the user chose not to load
+      }
+      $('file-dialog').close();
+    } catch (e) { fileErr(e); }
+  });
+  $('file-unlink').addEventListener('click', async () => { await FileStore.unlink(); });
 
   function exampleState() {
     const s = defaultState();
