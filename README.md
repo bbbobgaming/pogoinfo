@@ -26,6 +26,9 @@ Double-click `index.html`, or open the GitHub Pages site. Everything you enter i
      every dodge costs 0.5 s.
    - **Mega only (revive and reuse)**: fight with just your chosen Mega, reviving it each time it faints.
      Your Mega boosts the party ×1.1 (×1.3 for moves of its type); whether it boosts itself is optional.
+- **Events** – current and upcoming Pokémon GO events from Leek Duck (name, type, dates, picture). Click one for the
+  details on Leek Duck. Raid boss events are left out (see the Raid Boss tab). The last list is saved in the browser,
+  so it still shows offline; events that are over are then marked "Ended".
 4. **Move data** (advanced) – the attack numbers the simulator uses. Filled in automatically; only edit to fix a value.
 
 Screenshots are read inside your browser (Tesseract.js, loaded once from a CDN) and are never uploaded.
