@@ -36,11 +36,17 @@ After that every change is saved to it automatically. After a browser restart, c
 again. **Export/Import** still work everywhere for manual backups.
 
 ## Updating the data
-Double-click **`update-data.cmd`** (about a minute), then reload the page. It rebuilds:
-- `data/bosses.js` – the bosses on Leek Duck's current raid page (via ScrapedDuck), with their end dates from Leek
-  Duck's event schedule (marked "estimated" when not announced), stats and raid moves. Boss pictures are links to Leek Duck's images; none are copied into this project.
+**The raid boss list updates itself** every time you open the page: the app reads Leek Duck's current raid page
+(via ScrapedDuck) and its event pages for the dates, straight from your browser. The note under the boss list says
+whether you see the live list or a saved copy (when you are offline or Leek Duck can't be reached).
+
+Double-click **`update-data.cmd`** (about a minute) now and then, mainly when new Pokémon or moves arrive in the game,
+then reload the page. It rebuilds:
+- `data/bosses.js` – the saved copy of the boss list, used when the live list can't be loaded: the bosses on Leek
+  Duck's current raid page, with their end dates from Leek Duck's event schedule (marked "estimated" when not
+  announced), stats and raid moves. Boss pictures are links to Leek Duck's images; none are copied into this project.
 - `data/pokedex.js` – every Pokémon's types, base stats and move pool, plus raid move values, from the Pokémon GO
-  game master (PokeMiners). Used by the screenshot scanner and name autocomplete.
+  game master (PokeMiners). Used by the screenshot scanner, name autocomplete and the live boss list (stats and moves).
 
 ## What the model includes
 - Official damage formula: STAB ×1.2, weather boost ×1.2, type effectiveness, friendship, shadow ×1.2 atk / ×0.83 def.

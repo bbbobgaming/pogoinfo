@@ -143,7 +143,23 @@
   });
 
   /* ---------- BOSS PICKER (this month's bosses from data/bosses.js) ---------- */
-  const BD = window.BOSS_DATA;
+  /* The saved list (data/bosses.js) shows at once; the live list from Leek Duck replaces it when it arrives.
+     The last live list is kept in the browser, so it also shows at once next time. */
+  let BD = window.BOSS_DATA;
+  let liveState = 'loading'; // loading | live | failed
+  let liveError = '';
+  {
+    const c = window.LiveBosses && LiveBosses.cached();
+    if (c && (!BD || c.fetchedAt > new Date(String(BD.generated).replace(' ', 'T')).getTime())) BD = c;
+  }
+  function refreshLiveBosses() {
+    if (!window.LiveBosses) return;
+    liveState = 'loading'; renderBossPicker();
+    LiveBosses.refresh()
+      .then(data => { BD = data; liveState = 'live'; })
+      .catch(e => { liveState = 'failed'; liveError = e && e.message ? e.message : String(e); })
+      .finally(renderBossPicker);
+  }
   const TIER_ORDER = ['t5', 'megaleg', 'elite', 'shadow5', 'mega', 't3', 'shadow3', 't1', 'shadow1'];
   const arr = x => (x == null ? [] : Array.isArray(x) ? x : [x]);
   const fmtDay = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -173,7 +189,8 @@
 
   function renderBossPicker() {
     if (!BD || !Array.isArray(BD.bosses)) {
-      $('boss-picker').innerHTML = '<div class="empty">No boss data found. Double-click <b>update-data.cmd</b> in the app folder, then reload this page.</div>';
+      $('boss-picker').innerHTML = liveState === 'loading' ? '<div class="empty">Checking Leek Duck for the current raid list…</div>'
+        : '<div class="empty">No boss data found and Leek Duck could not be reached. Double-click <b>update-data.cmd</b> in the app folder, then reload this page.</div>';
       $('boss-data-info').textContent = '';
       return;
     }
@@ -192,10 +209,19 @@
           <span class="bmeta">${esc(st.label)}</span>
         </button>`).join('')}</div>` : '<div class="empty">No bosses match.</div>';
     const ageDays = Math.floor((Date.now() - new Date(BD.generated.replace(' ', 'T'))) / 864e5);
-    $('boss-data-info').innerHTML = `Bosses in raids as of ${esc(BD.generated)}${ageDays > 0 ? ` (${ageDays} day${ageDays > 1 ? 's' : ''} ago)` : ''}.
-      Double-click <b>update-data.cmd</b> to refresh when the rotation changes. ${esc(BD.source || '')}
+    const age = ageDays > 0 ? ` (${ageDays} day${ageDays > 1 ? 's' : ''} ago)` : '';
+    const kind = BD.live ? 'last live list' : 'saved copy';
+    const status = liveState === 'live' ? `<b>Raid list: live, updated just now.</b>`
+      : liveState === 'loading' ? `<b>Checking Leek Duck for the current raid list…</b> Showing the ${kind} from ${esc(BD.generated)}${age} meanwhile.`
+        : `<b>Raid list: ${kind} from ${esc(BD.generated)}${age}</b> — couldn't reach Leek Duck (${esc(liveError)}). <a href="#" id="boss-retry">Try again</a>`;
+    const missing = BD.missing && BD.missing.length
+      ? ` Not in the Pokémon lookup file yet (run <b>update-data.cmd</b>): ${BD.missing.map(esc).join(', ')}.` : '';
+    $('boss-data-info').innerHTML = `${status}${missing} ${esc(BD.source || '')}
       Official announcements: <a href="https://pokemongo.com/en/news" target="_blank" rel="noopener">pokemongo.com/en/news</a>.`;
   }
+  $('boss-data-info').addEventListener('click', e => {
+    if (e.target.id === 'boss-retry') { e.preventDefault(); refreshLiveBosses(); }
+  });
 
   function applyBoss(b) {
     const ids = { fast: [], charged: [] };
@@ -1079,4 +1105,5 @@
   clearMoveForm();
   renderAll();
   clearPkForm();
+  refreshLiveBosses();
 })();

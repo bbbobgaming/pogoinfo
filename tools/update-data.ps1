@@ -94,7 +94,13 @@ foreach ($e in $gm) {
     $suffix = if ($ps.form.StartsWith("${sid}_")) { $ps.form.Substring($sid.Length + 1) } else { $ps.form }
     if ($suffix -ne 'NORMAL') { $name += " ($(Format-Name $suffix))" }
   }
-  [void]$dexList.Add([ordered]@{ n = $name; b = $baseName[$sid]; d = $dex; t = $types; a = $st.baseAttack; df = $st.baseDefense; s = $st.baseStamina; f = $fast; c = $charged; sh = [bool]$ps.shadow })
+  # x = elite/legacy moves (raid bosses never have them), l = legendary/mythic (used to sort live raid tiers)
+  $elite = @(@($ps.eliteQuickMove) + @($ps.eliteCinematicMove) | Where-Object { $null -ne $_ } | ForEach-Object { Get-MoveId $_ } | Where-Object { $_ })
+  $isLeg = [bool]($ps.pokemonClass -match "LEGENDARY|MYTHIC|ULTRA_BEAST")
+  $entry = [ordered]@{ n = $name; b = $baseName[$sid]; d = $dex; t = $types; a = $st.baseAttack; df = $st.baseDefense; s = $st.baseStamina; f = $fast; c = $charged; sh = [bool]$ps.shadow }
+  if ($elite.Count) { $entry.x = $elite }
+  if ($isLeg) { $entry.l = 1 }
+  [void]$dexList.Add($entry)
 
   foreach ($ov in @($ps.tempEvoOverrides)) {
     if (-not $ov -or -not $ov.stats -or -not $ov.tempEvoId) { continue }
@@ -104,7 +110,10 @@ foreach ($e in $gm) {
     $mname = if ($evo -eq 'PRIMAL') { "Primal $($baseName[$sid])" } else { "Mega $($baseName[$sid])" }
     if ($evo -match '^MEGA_(.+)$') { $mname += " $($Matches[1])" }
     $mt = @(@((Get-Type $ov.typeOverride1), (Get-Type $ov.typeOverride2)) | Where-Object { $_ })
-    [void]$dexList.Add([ordered]@{ n = $mname; b = $baseName[$sid]; d = $dex; t = $mt; a = $ov.stats.baseAttack; df = $ov.stats.baseDefense; s = $ov.stats.baseStamina; f = $fast; c = $charged; sh = $false; mega = $true })
+    $m = [ordered]@{ n = $mname; b = $baseName[$sid]; d = $dex; t = $mt; a = $ov.stats.baseAttack; df = $ov.stats.baseDefense; s = $ov.stats.baseStamina; f = $fast; c = $charged; sh = $false; mega = $true }
+    if ($elite.Count) { $m.x = $elite }
+    if ($isLeg) { $m.l = 1 }
+    [void]$dexList.Add($m)
   }
 }
 Save-Js 'pokedex.js' 'POKEDEX' ([ordered]@{ generated = (Get-Date).ToString('yyyy-MM-dd HH:mm'); moves = $dexMoves; pokemon = $dexList }) 5
