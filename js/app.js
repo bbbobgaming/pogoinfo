@@ -216,7 +216,9 @@
         : `<b>Raid list: ${kind} from ${esc(BD.generated)}${age}</b> — couldn't reach Leek Duck (${esc(liveError)}). <a href="#" id="boss-retry">Try again</a>`;
     const missing = BD.missing && BD.missing.length
       ? ` Not in the Pokémon lookup file yet (run <b>update-data.cmd</b>): ${BD.missing.map(esc).join(', ')}.` : '';
-    $('boss-data-info').innerHTML = `${status}${missing} ${esc(BD.source || '')}
+    const gone = BD.rotatedOut && BD.rotatedOut.length
+      ? ` Left out because their raid dates are over (Leek Duck's raid page still lists them): ${BD.rotatedOut.map(esc).join(', ')}.` : '';
+    $('boss-data-info').innerHTML = `${status}${missing}${gone} ${esc(BD.source || '')}
       Official announcements: <a href="https://pokemongo.com/en/news" target="_blank" rel="noopener">pokemongo.com/en/news</a>.`;
   }
   $('boss-data-info').addEventListener('click', e => {

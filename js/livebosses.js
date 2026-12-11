@@ -6,6 +6,7 @@ window.LiveBosses = (() => {
   const EVENTS_URL = 'https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/events.json';
   const CACHE_KEY = 'pgr.bosses.live';
   const DAYS_AHEAD = 35;
+  const RECENT_DAYS = 14;
   const PAGE_TYPES = ['event', 'community-day', 'pokemon-go-tour', 'raid-day', 'season', 'choose-your-path'];
   const REGIONS = { Alolan: 'Alola', Galarian: 'Galarian', Hisuian: 'Hisuian', Paldean: 'Paldea' };
   const STAR_WORDS = { One: '1', Two: '2', Three: '3', Four: '4', Five: '5', Six: '6' };
@@ -115,7 +116,10 @@ window.LiveBosses = (() => {
     const now = new Date(), until = new Date(now.getTime() + DAYS_AHEAD * 864e5);
     const bosses = new Map();
     const missing = [];
-    const active = e => e.start && e.end && new Date(e.end) >= now && new Date(e.start) <= until;
+    const since = new Date(now.getTime() - RECENT_DAYS * 864e5);
+    // events from the last two weeks are read too, so a boss whose raid dates are over can be recognised
+    const inRange = e => e.start && e.end && new Date(e.end) >= since && new Date(e.start) <= until;
+    const runningNow = e => new Date(e.start) <= now && new Date(e.end) >= now;
 
     function addBoss(name, label, start, end, current, forceShadow, image) {
       name = name.replace(/\s*\(Male\)\s*$/, '').trim(); // "Frillish (Male)" is the same boss as "Frillish"
@@ -125,7 +129,7 @@ window.LiveBosses = (() => {
       const tier = tierFor(label, b);
       const key = `${b.name}|${tier}`;
       if (!bosses.has(key)) {
-        if (!current) return; // only bosses on the current raid page are listed; events just add dates
+        if (!current) return; // only current bosses are listed; other events just add dates
         Object.assign(b, { tier, current: false, windows: [] });
         bosses.set(key, b);
       }
@@ -138,10 +142,11 @@ window.LiveBosses = (() => {
     for (const r of raids) addBoss(r.name, r.tier || '', null, null, true, false, r.image);
     for (const e of events) {
       const rb = e.extraData && e.extraData.raidbattles;
-      if (e.eventType !== 'raid-battles' || !rb || !active(e)) continue;
-      for (const b of rb.bosses || []) addBoss(b.name, e.name, e.start, e.end, false, /Shadow/i.test(e.name), b.image);
+      if (e.eventType !== 'raid-battles' || !rb || !inRange(e)) continue;
+      // a raid event running right now makes its bosses current, even before Leek Duck's raid page shows them
+      for (const b of rb.bosses || []) addBoss(b.name, e.name, e.start, e.end, runningNow(e), /Shadow/i.test(e.name), b.image);
     }
-    const pages = events.filter(e => PAGE_TYPES.includes(e.eventType) && e.link && active(e));
+    const pages = events.filter(e => PAGE_TYPES.includes(e.eventType) && e.link && inRange(e));
     const results = await Promise.allSettled(pages.map(e => getJson(e.link, 12000)));
     results.forEach((res, i) => {
       if (res.status !== 'fulfilled') return;
@@ -154,11 +159,16 @@ window.LiveBosses = (() => {
     for (const b of bosses.values()) {
       if (!b.windows.length && b.current && b.shadow && shadowEvent) b.windows.push({ start: shadowEvent.start, end: shadowEvent.end, estimated: true });
     }
+    // a boss whose announced raid dates are all over has rotated out, even if the raid page still lists it
+    const rotatedOut = [];
+    for (const [key, b] of bosses) {
+      if (b.windows.length && b.windows.every(w => new Date(w.end) < now)) { rotatedOut.push(b.name); bosses.delete(key); }
+    }
     const pad = n => String(n).padStart(2, '0');
     return {
       generated: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
       source: 'Raid list, dates and pictures: Leek Duck (via ScrapedDuck and its event pages). Stats and moves: PokeMiners game master.',
-      bosses: [...bosses.values()], live: true, fetchedAt: now.getTime(), missing,
+      bosses: [...bosses.values()], live: true, fetchedAt: now.getTime(), missing, rotatedOut,
     };
   }
 

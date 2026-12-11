@@ -168,6 +168,8 @@ function Get-Tier([string]$label, $b) {
 
 $now = Get-Date
 $until = $now.AddDays($DaysAhead)
+# events from the last two weeks are read too, so a boss whose raid dates are over can be recognised
+$since = $now.AddDays(-14)
 $bosses = [ordered]@{}
 function Add-Boss([string]$name, [string]$label, $start, $end, [bool]$current, [bool]$forceShadow, [string]$image) {
   $name = ($name -replace '\s*\(Male\)\s*$', '').Trim()   # "Frillish (Male)" is the same boss as "Frillish"
@@ -177,7 +179,7 @@ function Add-Boss([string]$name, [string]$label, $start, $end, [bool]$current, [
   $tier = Get-Tier $label $b
   $key = "$($b.name)|$tier"
   if (-not $bosses.Contains($key)) {
-    # Only bosses on Leek Duck's current raid page are listed; events just add dates to them
+    # Only current bosses are listed (raid page, or a raid event running now); other events just add dates
     if (-not $current) { return }
     $b.tier = $tier; $b.current = $false; $b.windows = New-Object System.Collections.ArrayList
     $bosses[$key] = $b
@@ -194,8 +196,10 @@ foreach ($e in $events) {
   if ($e.eventType -ne 'raid-battles' -or -not $rb) { continue }
   if (-not $e.start -or -not $e.end) { continue }
   $start = [datetime]$e.start; $end = [datetime]$e.end
-  if ($end -lt $now -or $start -gt $until) { continue }
-  foreach ($b in $rb.bosses) { Add-Boss $b.name $e.name $e.start $e.end $false ($e.name -match 'Shadow') $b.image }
+  if ($end -lt $since -or $start -gt $until) { continue }
+  # a raid event running right now makes its bosses current, even before Leek Duck's raid page shows them
+  $running = $start -le $now -and $end -ge $now
+  foreach ($b in $rb.bosses) { Add-Boss $b.name $e.name $e.start $e.end $running ($e.name -match 'Shadow') $b.image }
 }
 
 # Event pages on Leek Duck list the 1-star / 3-star (and other) raids for each event, with the event's dates.
@@ -204,7 +208,7 @@ $starWords = @{ 'One' = '1'; 'Two' = '2'; 'Three' = '3'; 'Four' = '4'; 'Five' = 
 foreach ($e in $events) {
   if ($pageTypes -notcontains $e.eventType -or -not $e.link -or -not $e.start -or -not $e.end) { continue }
   $start = [datetime]$e.start; $end = [datetime]$e.end
-  if ($end -lt $now -or $start -gt $until) { continue }
+  if ($end -lt $since -or $start -gt $until) { continue }
   try {
     $html = (Invoke-WebRequest -UseBasicParsing -Uri $e.link -UserAgent 'raid-sim-updater').Content
   } catch { Write-Warning "Could not read $($e.link)"; continue }
@@ -239,10 +243,22 @@ foreach ($b in $bosses.Values) {
   }
 }
 
+# A boss whose announced raid dates are all over has rotated out, even if the raid page still lists it
+$rotatedOut = @()
+foreach ($key in @($bosses.Keys)) {
+  $w = $bosses[$key].windows
+  if ($w.Count -and -not ($w | Where-Object { [datetime]$_.end -ge $now })) {
+    $rotatedOut += $bosses[$key].name
+    $bosses.Remove($key)
+  }
+}
+if ($rotatedOut.Count) { Write-Host "  Left out (raid dates over): $($rotatedOut -join ', ')" }
+
 Save-Js 'bosses.js' 'BOSS_DATA' ([ordered]@{
     generated = $now.ToString('yyyy-MM-dd HH:mm')
     source = 'Raid list, dates and pictures: Leek Duck (via ScrapedDuck and its event pages). Stats and moves: PokeMiners game master.'
     bosses = @($bosses.Values)
+    rotatedOut = @($rotatedOut)
   }) 8
 Write-Host ""
 Write-Host "Saved $($bosses.Count) raid bosses to data\bosses.js"
