@@ -751,6 +751,28 @@
     $('team-note').innerHTML = !S.pokemon.length ? 'Add your Pokémon in the My Pokémon tab and the best 6 for this boss are picked here automatically.'
       : S.teamManual ? 'You changed the party yourself, so it stays as is. Press <b>Auto-pick best 6</b> to let the app choose again.'
         : `Party picked automatically: your best 6 against <b>${esc(S.boss.name || 'the boss')}</b>. Change any slot to set your own.`;
+    renderPartyDetails();
+  }
+  /* Read-only table of the party (or just the chosen Mega with "Mega only"), like the My Pokémon list */
+  function renderPartyDetails() {
+    let party;
+    if (S.settings.megaOnly) {
+      const megas = S.pokemon.filter(p => p.mega);
+      const m = megas.find(p => p.id === S.settings.megaId) || megas[0];
+      party = m ? [{ slot: 'Mega', p: m }] : [];
+    } else {
+      party = S.team.slice(0, 6).map((id, i) => ({ slot: i + 1, p: pkById(id) })).filter(x => x.p);
+    }
+    $('party-count').textContent = party.length ? `(${party.length})` : '';
+    $('party-details').innerHTML = !party.length
+      ? `<div class="empty">${S.settings.megaOnly ? 'No Mega Pokémon yet — tick "Mega" when scanning or adding one in My Pokémon.' : 'No Pokémon in the party yet.'}</div>`
+      : `<table><thead><tr><th>Slot</th><th>Pokémon</th><th>Types</th><th class="num">CP</th><th class="num">Level</th>
+        <th class="num">IVs</th><th>Moves</th></tr></thead><tbody>
+        ${party.map(({ slot, p }) => `<tr><td class="muted">${slot}</td>
+          <td><b>${esc(pkLabel(p))}</b></td><td>${p.types.map(typeBadge).join('')}</td>
+          <td class="num">${fmt(pkCP(p))}</td><td class="num">${p.level}</td><td class="num">${p.ivA}/${p.ivD}/${p.ivS}</td>
+          <td>${pkMoves(p)}</td></tr>`).join('')}
+        </tbody></table>`;
   }
 
   function renderSettings() {
@@ -767,6 +789,7 @@
     $('set-dodge-pct').disabled = !s.dodge;
     $('mega-pick-wrap').hidden = !s.megaOnly;
     $('team-slots').classList.toggle('disabled', !!s.megaOnly);
+    renderPartyDetails();
     const partyNote = s.partySize ? `Party Power: every ${Sim.PARTY_POWER_ATTACKS[s.partySize]} attacks, your next charged attack does double damage (commonly reported numbers, an estimate). ` : '';
     const total = totalPlayers();
     $('settings-note').textContent = `${partyNote}Total in raid: ${total} player${total > 1 ? 's' : ''} (you${total > 1 ? ` + ${total - 1} with the same team` : ''}). Each setting is simulated for ${Sim.BATTLES} battles per boss moveset.`;
