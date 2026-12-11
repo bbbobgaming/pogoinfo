@@ -67,7 +67,7 @@
   function showTab(name) {
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
-    if (name === 'sim') { renderTeam(); renderTeamNote(); autoPickParty(); }
+    if (name === 'sim') { renderFightBar(); renderTeam(); renderTeamNote(); autoPickParty(); }
   }
   document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   document.addEventListener('click', e => {
@@ -855,6 +855,24 @@
     renderResults(res, ctx, opts, log);
   }));
 
+  /* Which boss the simulation fights: picture, name, tier and types at the top of the Simulate tab */
+  const bossThumb = (b, cls = 'boss-thumb') => (b && b.image
+    ? `<img class="${cls}" src="${esc(b.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : '');
+  function renderFightBar() {
+    const b = S.boss;
+    if (!b.name) {
+      $('fight-bar').innerHTML = `<div><div class="fight-label">Fighting</div>
+        <div class="fight-meta">No boss picked yet — choose one on the <a href="#" data-goto="boss">Raid Boss</a> tab.</div></div>`;
+      return;
+    }
+    const tier = (GO.TIERS[b.tier] || {}).label || '';
+    $('fight-bar').innerHTML = `${bossThumb(b, '')}
+      <div><div class="fight-label">Fighting</div>
+        <div class="fight-name">${esc(b.name)}</div>
+        <div class="fight-meta">${tier ? `<span>${esc(tier)}</span> ·` : ''} ${b.types.filter(Boolean).map(typeBadge).join('')}</div></div>
+      <a href="#" class="fight-change button ghost" data-goto="boss">Change boss</a>`;
+  }
+
   function renderResults(res, ctx, opts, log) {
     const r = res.overall;
     const totalDmg = r.slots.reduce((a, s) => a + s.dmg, 0) || 1;
@@ -873,7 +891,7 @@
       : { text: `${P === 1 ? 'Solo' : `With ${P} players`}: depends on the boss's moves — hardest is ${esc(res.hardest.moveset)} (${pct(res.hardest.winRate)} wins)`, cls: 'warn' };
     const ownShare = r.slots.reduce((a, s) => a + s.dmg, 0) / ctx.bossHp;
 
-    let html = `<div class="card"><h2>Results <span class="count">${sub}</span></h2>
+    let html = `<div class="card"><h2>Results ${bossThumb(S.boss)}<span class="count">${sub}</span></h2>
       <div class="verdict ${head.cls}">${head.text}</div>
       <div class="stats">
         <div class="stat"><div class="label">Win rate (all boss movesets)</div><div class="value ${rateClass(r.winRate)}">${pct(r.winRate)}</div></div>
@@ -931,7 +949,7 @@
     }
     const firstAt = t => (rows.find(r => r.hardest.winRate >= t) || {}).n;
     const n50 = (rows.find(r => r.winRate >= 0.5) || {}).n, n90 = firstAt(0.9);
-    $('results').innerHTML = `<div class="card"><h2>How many players? <span class="count">${esc(opts.boss.name)} · everyone uses your party · ${Sim.BATTLES} battles per boss moveset</span></h2>
+    $('results').innerHTML = `<div class="card"><h2>How many players? ${bossThumb(S.boss)}<span class="count">${esc(opts.boss.name)} · everyone uses your party · ${Sim.BATTLES} battles per boss moveset</span></h2>
       <div class="stats">
         <div class="stat"><div class="label">Safe (≥90% win, even vs hardest moveset)</div><div class="value good">${n90 ?? '20+'}</div></div>
         <div class="stat"><div class="label">Coin flip (≥50% win on average)</div><div class="value warn">${n50 ?? '20+'}</div></div>
@@ -1101,6 +1119,7 @@
     renderBossForm();
     renderMoves();
     renderPokemon();
+    renderFightBar();
     renderTeam();
     renderSettings();
   }
