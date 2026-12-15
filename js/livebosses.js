@@ -68,7 +68,7 @@ window.LiveBosses = (() => {
     if (!sp) return null;
     // raid bosses use the normal move pool: no elite/legacy moves, no Return
     const bad = new Set([...(sp.x || []), 'RETURN']);
-    const moves = ids => ids.filter(id => !bad.has(id) && DEX.moves[id]).map(id => ({ ...DEX.moves[id] }));
+    const moves = ids => ids.filter(id => !bad.has(id) && DEX.moves[id] && DEX.moves[id].power != null).map(id => ({ ...DEX.moves[id] }));
     return {
       name, shadow, legendary: !!sp.l, mega: !!sp.mega, types: [...sp.t], atk: sp.a, def: sp.df, sta: sp.s,
       fastMoves: moves(sp.f), chargedMoves: moves(sp.c), image: null,

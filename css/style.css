@@ -221,3 +221,25 @@ h3 .ticon img { width: 18px; height: 18px; }
 .matchups td.mu-kind.good { color: var(--good); }
 .mu-type { display: inline-flex; align-items: center; gap: 4px; margin: 2px 12px 2px 0; font-weight: 600; white-space: nowrap; }
 @media (max-width: 600px) { .matchups td.mu-kind { white-space: normal; } .mu-type { margin-right: 8px; } }
+
+/* Short labels for phones; compact two-row header that scrolls away on phones */
+.lbl-short { display: none; }
+@media (max-width: 600px) {
+  .lbl-long { display: none; }
+  .lbl-short { display: inline; }
+  header { position: static; display: grid; grid-template-columns: auto 1fr; gap: 8px 8px; padding: 8px 10px; }
+  header h1 { font-size: 15px; align-self: center; white-space: nowrap; }
+  .header-actions { grid-column: 2; grid-row: 1; justify-content: flex-end; flex-wrap: nowrap; gap: 4px; margin: 0; }
+  .header-actions button, .header-actions .button { padding: 5px 8px; font-size: 12px; }
+  nav { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
+  nav button { padding: 7px 2px; font-size: 12.5px; text-align: center; }
+  main { padding: 12px 10px 40px; }
+  .card { padding: 14px 12px; }
+}
+/* Phones: wide tables scroll sideways inside their own box instead of widening the page */
+@media (max-width: 600px) {
+  .card table:not(.move-table):not(.matchups) { display: block; overflow-x: auto; white-space: nowrap; }
+}
+/* Moves tab key: one note per row */
+ul.move-key { list-style: none; padding: 0; margin: 4px 0 14px; }
+ul.move-key li { margin: 2px 0; }

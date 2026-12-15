@@ -134,6 +134,73 @@ foreach ($e in $gm) {
     [void]$dexList.Add($m)
   }
 }
+# ======================= PVPOKE: newer move lists and PvP numbers =======================
+# The game master above can lag behind the game by months. PvPoke updates every season, so its move lists,
+# legacy / Elite TM marks and PvP numbers are used where it has them. Raid numbers still come from the game master.
+$pvpPokemon = $null
+try {
+  $pvpPokemon = Get-Json 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/gamemaster/pokemon.json' 'pvpoke-pokemon.json'
+  $pvpMoveList = Get-Json 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/gamemaster/moves.json' 'pvpoke-moves.json'
+} catch { Write-Warning "PvPoke data not available - keeping the game master's move data"; $pvpPokemon = $null }
+if ($pvpPokemon) {
+  Write-Host 'Merging PvPoke move data ...'
+  $plain = { param($s) ($s.ToLower() -replace '[^a-z0-9+]', '') }
+  $byName = @{}
+  foreach ($k in $dexMoves.Keys) { $byName["$($dexMoves[$k].kind)|$(& $plain $dexMoves[$k].name)"] = $k }
+  $moveMap = @{}; $newMoves = @()
+  foreach ($pm in $pvpMoveList) {
+    $kind = if ([int]$pm.energy -eq 0) { 'fast' } else { 'charged' }
+    $id = if ($kind -eq 'fast') { "$($pm.moveId)_FAST" } else { [string]$pm.moveId }
+    # PvPoke splits Hidden Power by type; in the game it is one move
+    if ($pm.moveId -match '^HIDDEN_POWER_') { $id = 'HIDDEN_POWER_FAST' }
+    if (-not $dexMoves.Contains($id)) {
+      $named = $byName["$kind|$(& $plain $pm.name)"]
+      if ($named) { $id = $named }
+      # PvPoke's own variants ("(Speculative)", per-Pokemon versions) are not real game moves.
+      # "+" moves (Surf+) are real: stronger Mega-only versions, kept as their own moves.
+      elseif ($pm.name -match '[(]' -or $pm.moveId -match '_FAST_') { continue }
+      else {
+        # a move the game master doesn't know yet: PvP numbers only, raid numbers unknown
+        $dexMoves[$id] = [ordered]@{ name = $pm.name; type = $pm.type; kind = $kind; power = $null; energy = $null; duration = $null; window = $null }
+        $newMoves += $pm.name
+      }
+    }
+    $moveMap["$kind|$($pm.moveId)"] = $id
+    $pv = [ordered]@{ power = [double]$pm.power; energy = $(if ($kind -eq 'fast') { [int]$pm.energyGain } else { [int]$pm.energy }) }
+    if ($kind -eq 'fast') { $pv.turns = [int]$pm.turns }
+    if ($pm.buffs) {
+      $ch = [double]$pm.buffApplyChance
+      $bs = @(0, 0); $bo = @(0, 0)
+      if ($pm.buffTarget -eq 'both') { $bs = $pm.buffsSelf; $bo = $pm.buffsOpponent }
+      elseif ($pm.buffTarget -eq 'opponent') { $bo = $pm.buffs }
+      else { $bs = $pm.buffs }
+      $pv.b = @([int]$bs[0], [int]$bs[1], [int]$bo[0], [int]$bo[1], $ch)
+    }
+    $dexMoves[$id].pvp = $pv
+  }
+  # Pokemon are matched by Pokedex number and base stats (forms and Megas have their own stats)
+  $dexIndex = @{}
+  foreach ($e in $dexList) { $k = "$($e.d)|$($e.a)|$($e.df)|$($e.s)"; if (-not $dexIndex[$k]) { $dexIndex[$k] = New-Object System.Collections.ArrayList }; [void]$dexIndex[$k].Add($e) }
+  $matched = 0
+  foreach ($pe in $pvpPokemon) {
+    if ($pe.released -eq $false -or $pe.speciesId -match '_shadow$' -or @($pe.tags) -contains 'shadow') { continue }
+    $targets = $dexIndex["$($pe.dex)|$($pe.baseStats.atk)|$($pe.baseStats.def)|$($pe.baseStats.hp)"]
+    if (-not $targets) { continue }
+    $pf = @($pe.fastMoves | ForEach-Object { $moveMap["fast|$_"] } | Where-Object { $_ })
+    $pc = @(@($pe.chargedMoves) + @($pe.extraChargedMoves) | Where-Object { $_ } | ForEach-Object { $moveMap["charged|$_"] } | Where-Object { $_ })
+    $px = @(@($pe.eliteMoves) + @($pe.legacyMoves) | Where-Object { $_ } | ForEach-Object { if ($moveMap["fast|$_"]) { $moveMap["fast|$_"] } else { $moveMap["charged|$_"] } } | Where-Object { $_ })
+    foreach ($t in $targets) {
+      $t.f = @(@($t.f) + $pf | Select-Object -Unique)
+      $t.c = @(@($t.c) + $pc | Select-Object -Unique)
+      # PvPoke's elite / legacy list is newer than the game master's
+      if ($px.Count) { $t.x = @($px | Select-Object -Unique) } elseif ($t.Contains('x')) { $t.Remove('x') }
+    }
+    $matched++
+  }
+  Write-Host "  PvPoke: $matched Pokemon matched, $($pvpMoveList.Count) moves"
+  if ($newMoves.Count) { Write-Host "  Moves with PvP numbers only (no raid numbers yet): $($newMoves -join ', ')" }
+}
+
 Save-Js 'pokedex.js' 'POKEDEX' ([ordered]@{ generated = (Get-Date).ToString('yyyy-MM-dd HH:mm'); moves = $dexMoves; pokemon = $dexList }) 5
 Write-Host "Saved $($dexList.Count) Pokemon and $($dexMoves.Count) moves to data\pokedex.js"
 

@@ -138,7 +138,7 @@ const Scanner = (() => {
 
   function matchMoves(lines, species) {
     if (!DEX) return { fast: '', charged: [] };
-    const pool = species ? [...species.f, ...species.c] : Object.keys(DEX.moves);
+    const pool = (species ? [...species.f, ...species.c] : Object.keys(DEX.moves)).filter(id => DEX.moves[id] && DEX.moves[id].power != null);
     const scores = {};
     for (const raw of lines) {
       const l = norm(raw.replace(/\d+/g, ''));

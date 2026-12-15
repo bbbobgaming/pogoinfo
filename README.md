@@ -52,6 +52,9 @@ then reload the page. It rebuilds:
   announced), stats and raid moves. Boss pictures are links to Leek Duck's images; none are copied into this project.
 - `data/pokedex.js` – every Pokémon's types, base stats and move pool, plus raid move values, from the Pokémon GO
   game master (PokeMiners). Used by the screenshot scanner, name autocomplete and the live boss list (stats and moves).
+  The game master can lag behind the game, so move lists, legacy / Elite TM marks and PvP numbers are updated from
+  **PvPoke**'s data, which follows each season. A move too new to have raid numbers yet shows "—" in Raid mode and
+  can't be used in the simulator until the game master catches up.
 
 ## What the model includes
 - Official damage formula: STAB ×1.2, weather boost ×1.2, type effectiveness, friendship, shadow ×1.2 atk / ×0.83 def.

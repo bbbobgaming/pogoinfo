@@ -50,6 +50,8 @@
   /* ---------- Pokédex lookup (data/pokedex.js) ---------- */
   const DEX = window.POKEDEX;
   const dexByName = new Map(DEX ? DEX.pokemon.map(p => [p.n.toLowerCase(), p]) : []);
+  // a move the simulator can use: it has raid numbers (a brand-new move may only have PvP numbers so far)
+  const hasRaidData = id => !!(DEX && DEX.moves[id] && DEX.moves[id].power != null);
   if (DEX) $('species-list').innerHTML = DEX.pokemon.map(p => `<option value="${esc(p.n)}">`).join('');
   /* Reuse a move from your Moves list with the same name, or add it. */
   function ensureMove(m) {
@@ -286,7 +288,7 @@
     const table = (ids, kind) => {
       const list = ids.map(id => ({ id, m: DEX.moves[id] })).filter(r => r.m && (!pvp || r.m.pvp)).map(r => {
         const stab = sp.t.includes(r.m.type) ? 1.2 : 1, m = r.m, p = m.pvp;
-        const score = !pvp ? (m.duration ? m.power * stab / m.duration : 0)
+        const score = !pvp ? (m.power != null && m.duration ? m.power * stab / m.duration : -1)
           : kind === 'fast' ? p.power * stab / p.turns : (p.energy ? p.power * stab / p.energy : 0);
         return { ...r, stab, score };
       }).sort((a, b) => b.score - a.score);
@@ -297,8 +299,9 @@
         const mark = elite.has(id) ? '*' : id === 'RETURN' ? '**' : '';
         const p = m.pvp;
         const cells = !pvp
-          ? [m.power, m.energy, `${m.duration}s`, f1(score), ...(kind === 'fast' ? [f1(m.energy / m.duration)] : [])]
-          : kind === 'fast' ? [p.power, p.energy, p.turns, f2(score), f2(p.energy / p.turns)]
+          ? (m.power == null ? Array(kind === 'fast' ? 5 : 4).fill('—') // too new: no raid numbers yet
+            : [m.power, m.energy, `${m.duration}s`, f1(score), ...(kind === 'fast' ? [f1(m.energy / m.duration)] : [])])
+          : kind === 'fast' ? [p.power, p.energy, `${p.turns} (${p.turns / 2}s)`, f2(score), f2(p.energy / p.turns)]
             : [p.power, p.energy, f2(score)];
         return `<tr><td class="mname tc-${m.type}" title="${esc(cap(m.type))}">${esc(m.name)}${mark} ${typeIcon(m.type)}</td>
           ${cells.map(c => `<td class="num">${c}</td>`).join('')}
@@ -309,9 +312,15 @@
     };
     $('mvl-out').innerHTML = `<h3>${esc(sp.n)} ${sp.t.map(t => typeIcon(t) + typeBadge(t)).join(' ')}</h3>
       ${table(sp.f, 'fast')}${table(sp.c, 'charged')}
-      <p class="hint move-key">* Legacy / Elite TM move · ** Purified only (Return) · Move names are colored by type.<br>
-        ${pvp ? 'PvP: DPT = damage per turn, EPT = energy per turn, DPE = damage per energy (a turn is 0.5 s). Effect = attack/defense change after the move.'
-          : 'Raid: DPS = damage per second, EPS = energy per second.'} Damage numbers include STAB (×1.2 when the move matches the Pokémon's type).</p>
+      <ul class="hint move-key">${[
+        '* Legacy / Elite TM move',
+        '** Purified only (Return)',
+        '+ after a name = stronger Mega-only version of the move (not the same as the normal move)',
+        'Move names are colored by type.',
+        ...(pvp ? ['DPT = damage per turn', 'EPT = energy per turn', 'DPE = damage per energy (a turn is 0.5 s)',
+          'Effect = attack/defense change after the move']
+          : ['DPS = damage per second', 'EPS = energy per second', '— = move too new: no raid numbers yet']),
+        "Damage numbers include STAB (×1.2 when the move matches the Pokémon's type)."].map(s => `<li>${esc(s)}</li>`).join('')}</ul>
       ${typeMatchups(sp)}`;
   }
   $('mvl-mode').addEventListener('click', e => {
@@ -420,11 +429,12 @@
       const own = S.moves.filter(m => m.kind === kind).sort((a, b) => a.name.localeCompare(b.name));
       let html = `<option value="">${empty}</option>`;
       if (sp) {
-        const pool = (kind === 'fast' ? sp.f : sp.c).map(mid => DEX.moves[mid]);
+        const pids = (kind === 'fast' ? sp.f : sp.c).filter(hasRaidData); // moves too new for raid numbers can't be simulated
+        const pool = pids.map(mid => DEX.moves[mid]);
         const poolNames = new Set(pool.map(m => m.name.toLowerCase()));
         html += `<optgroup label="${esc(sp.n)} can learn">` + pool.map(m => {
           const mine = own.find(x => x.name.toLowerCase() === m.name.toLowerCase());
-          const mid = (kind === 'fast' ? sp.f : sp.c)[pool.indexOf(m)];
+          const mid = pids[pool.indexOf(m)];
           return `<option value="${mine ? mine.id : 'dex:' + mid}">${esc(m.name)} (${cap(m.type)})</option>`;
         }).join('') + '</optgroup>';
         const rest = own.filter(m => !poolNames.has(m.name.toLowerCase()));
@@ -642,7 +652,7 @@
   }
 
   function moveOptions(item, kind, value, empty) {
-    const ids = item.sp ? (kind === 'fast' ? item.sp.f : item.sp.c) : [];
+    const ids = item.sp ? (kind === 'fast' ? item.sp.f : item.sp.c).filter(hasRaidData) : [];
     return `<option value="">${empty}</option>` + ids.map(id =>
       `<option value="${id}" ${id === value ? 'selected' : ''}>${esc(DEX.moves[id].name)} (${cap(DEX.moves[id].type)})</option>`).join('');
   }

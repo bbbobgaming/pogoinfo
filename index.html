@@ -10,15 +10,15 @@
   <header>
     <h1>Raid Simulator</h1>
     <nav id="tabs">
-      <button data-tab="boss" class="active">1. Raid Boss</button>
-      <button data-tab="pokemon">2. My Pokémon</button>
-      <button data-tab="sim">3. Simulate</button>
+      <button data-tab="boss" class="active"><span class="lbl-long">Raid Boss</span><span class="lbl-short">Boss</span></button>
+      <button data-tab="pokemon"><span class="lbl-long">My Pokémon</span><span class="lbl-short">Pokémon</span></button>
+      <button data-tab="sim">Simulate</button>
       <button data-tab="events">Events</button>
       <button data-tab="moves" title="Look up a Pokémon's moves: raid and PvP numbers, legacy moves">Moves</button>
     </nav>
     <div class="header-actions">
       <button id="btn-file" class="ghost" hidden>Data file</button>
-      <button id="btn-example" class="ghost" title="Fill in a sample Groudon raid">Load example</button>
+      <button id="btn-example" class="ghost" title="Fill in a sample Groudon raid"><span class="lbl-long">Load example</span><span class="lbl-short">Example</span></button>
       <button id="btn-export" class="ghost">Export</button>
       <label class="ghost button">Import<input type="file" id="file-import" accept=".json" hidden></label>
       <button id="btn-reset" class="ghost danger">Reset</button>
@@ -220,6 +220,7 @@
       <li><a href="https://leekduck.com/" target="_blank" rel="noopener">Leek Duck</a> — raid boss list, event list, dates, pictures and type icons (pictures and icons are linked, not copied).</li>
       <li><a href="https://github.com/bigfoott/ScrapedDuck" target="_blank" rel="noopener">ScrapedDuck</a> by bigfoott — Leek Duck's data in a form the app can read.</li>
       <li><a href="https://github.com/PokeMiners/game_masters" target="_blank" rel="noopener">PokeMiners game master</a> — Pokémon stats, types, move pools and attack numbers.</li>
+      <li><a href="https://github.com/pvpoke/pvpoke" target="_blank" rel="noopener">PvPoke</a> — newer move lists, legacy / Elite TM moves and PvP move numbers.</li>
       <li><a href="https://github.com/naptha/tesseract.js" target="_blank" rel="noopener">Tesseract.js</a> — reads your screenshots, inside your browser.</li>
     </ul>
     Fan-made tool for personal, non-commercial use. Not affiliated with Niantic, Nintendo, The Pokémon Company or Leek Duck.
