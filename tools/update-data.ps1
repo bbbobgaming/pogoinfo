@@ -29,7 +29,7 @@ $events = Get-Json 'https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/
 $gm     = Get-Json 'https://raw.githubusercontent.com/PokeMiners/game_masters/master/latest/latest.json' 'gamemaster.json'
 
 Write-Host 'Indexing game master ...'
-$pokemon = @{}; $moves = @{}; $numMoves = @{}
+$pokemon = @{}; $moves = @{}; $numMoves = @{}; $pvpMoves = @{}
 foreach ($e in $gm) {
   $d = $e.data
   if (-not $d) { continue }
@@ -38,6 +38,10 @@ foreach ($e in $gm) {
     $id = $d.moveSettings.movementId
     if ($id -isnot [string]) { $name = $e.templateId -replace '^V\d+_MOVE_', ''; $numMoves["$id"] = $name; $id = $name }
     $moves[$id] = $d.moveSettings
+  }
+  elseif ($d.combatMove -and $e.templateId -match '^COMBAT_V\d+_MOVE_(.+)$') {
+    # PvP (Trainer Battles / GO Battle League) numbers are separate from the raid ones
+    $pvpMoves[$Matches[1]] = $d.combatMove
   }
 }
 
@@ -67,7 +71,21 @@ function ConvertTo-Id([string]$s) { (($s.ToUpper() -replace '[^A-Z0-9]+', '_') -
 # ======================= POKEDEX =======================
 Write-Host 'Building Pokedex ...'
 $dexMoves = [ordered]@{}
-foreach ($id in ($moves.Keys | Sort-Object)) { $m = Get-Move $id; if ($m) { $dexMoves[$id] = $m } }
+foreach ($id in ($moves.Keys | Sort-Object)) {
+  $m = Get-Move $id
+  if (-not $m) { continue }
+  # pvp: power, energy (gain for fast, cost for charged), turns (fast);
+  # b = stat stage changes [own attack, own defense, opponent attack, opponent defense, chance]
+  $cm = $pvpMoves[$id]
+  if ($cm) {
+    $pv = [ordered]@{ power = [double]$(if ($cm.power) { $cm.power } else { 0 }); energy = [math]::Abs([int]$cm.energyDelta) }
+    if ($id -match '_FAST$') { $pv.turns = [int]$cm.durationTurns + 1 }
+    $bf = $cm.buffs
+    if ($bf) { $pv.b = @([int]$bf.attackerAttackStatStageChange, [int]$bf.attackerDefenseStatStageChange, [int]$bf.targetAttackStatStageChange, [int]$bf.targetDefenseStatStageChange, [double]$bf.buffActivationChance) }
+    $m.pvp = $pv
+  }
+  $dexMoves[$id] = $m
+}
 
 $dexList = New-Object System.Collections.ArrayList
 $seenSig = @{}; $baseName = @{}; $seenMega = @{}

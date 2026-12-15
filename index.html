@@ -14,7 +14,7 @@
       <button data-tab="pokemon">2. My Pokémon</button>
       <button data-tab="sim">3. Simulate</button>
       <button data-tab="events">Events</button>
-      <button data-tab="moves" title="Advanced: the attack numbers the simulator uses">Move data</button>
+      <button data-tab="moves" title="Look up a Pokémon's moves: raid and PvP numbers, legacy moves">Moves</button>
     </nav>
     <div class="header-actions">
       <button id="btn-file" class="ghost" hidden>Data file</button>
@@ -125,35 +125,49 @@
     <!-- MOVES -->
     <section id="tab-moves" class="tab">
       <div class="card">
-        <h2>What is this page?</h2>
-        <p class="hint" style="margin-top:0">You normally don't need it. To calculate damage, the simulator needs each attack's numbers:
-          how strong it is (power), how much energy it gives or costs, and how long it takes. This page lists every attack your
-          Pokémon and the current boss use, with those numbers. They are <b>filled in automatically</b> when you pick a boss,
-          scan a screenshot, or choose a known Pokémon name. Come here only to fix a number that looks wrong or to add an
-          attack the app doesn't know yet.</p>
-      </div>
-      <div class="card">
-        <h2 id="mv-form-title">Add Move</h2>
-        <div class="grid">
-          <label>Name<input id="mv-name" placeholder="e.g. Waterfall"></label>
-          <label>Type<select id="mv-type" class="type-select"></select></label>
-          <label>Kind<select id="mv-kind"><option value="fast">Fast move</option><option value="charged">Charged move</option></select></label>
-          <label>Power (raid/PvE)<input id="mv-power" type="number" min="0" step="0.5"></label>
-          <label><span id="mv-energy-label">Energy gained</span><input id="mv-energy" type="number" min="0"></label>
-          <label>Duration (s)<input id="mv-duration" type="number" min="0.1" step="0.1"></label>
-          <label>Damage delay (s, optional)<input id="mv-window" type="number" min="0" step="0.05" placeholder="auto"></label>
+        <h2>Move lookup</h2>
+        <div class="row filter-row">
+          <input id="mvl-name" placeholder="Type a Pokémon, e.g. Gengar or Mega Gengar" list="species-list" autocomplete="off">
         </div>
-        <p class="hint">Use raid (PvE) values, not PvP. Charged move energy cost is usually 33, 50 or 100.
-          "Damage delay" is when the hit lands after the move starts; leave it blank to estimate.</p>
-        <div class="row">
-          <button id="mv-save" class="primary">Add Move</button>
-          <button id="mv-cancel" class="ghost" hidden>Cancel edit</button>
+        <p class="hint" style="margin-top:0">Shows every move the Pokémon can learn, with its <b>raid</b> and <b>PvP</b> (Trainer Battle / GO Battle League)
+          numbers side by side.
+          <span class="tag legacy">Legacy / Elite TM</span> = only with an Elite TM (removed, Community Day or event moves).
+          <span class="tag purified">Purified only</span> = Return, learned when a Shadow Pokémon is purified.
+          <span class="tag stab">STAB</span> = same type as the Pokémon (×1.2 damage).</p>
+        <div id="mvl-out"></div>
+      </div>
+
+      <details class="advanced" id="mv-advanced">
+        <summary>Advanced: edit move numbers used by the simulator</summary>
+        <div class="card">
+          <p class="hint" style="margin-top:0">You normally don't need this. To calculate damage, the simulator keeps a list of every attack your
+            Pokémon and the current boss use, with its raid numbers. They are <b>filled in automatically</b> when you pick a boss,
+            scan a screenshot, or choose a known Pokémon name. Come here only to fix a number that looks wrong or to add an
+            attack the app doesn't know yet.</p>
         </div>
-      </div>
-      <div class="card">
-        <h2>Moves <span class="count" id="mv-count"></span></h2>
-        <div id="mv-list"></div>
-      </div>
+        <div class="card">
+          <h2 id="mv-form-title">Add Move</h2>
+          <div class="grid">
+            <label>Name<input id="mv-name" placeholder="e.g. Waterfall"></label>
+            <label>Type<select id="mv-type" class="type-select"></select></label>
+            <label>Kind<select id="mv-kind"><option value="fast">Fast move</option><option value="charged">Charged move</option></select></label>
+            <label>Power (raid/PvE)<input id="mv-power" type="number" min="0" step="0.5"></label>
+            <label><span id="mv-energy-label">Energy gained</span><input id="mv-energy" type="number" min="0"></label>
+            <label>Duration (s)<input id="mv-duration" type="number" min="0.1" step="0.1"></label>
+            <label>Damage delay (s, optional)<input id="mv-window" type="number" min="0" step="0.05" placeholder="auto"></label>
+          </div>
+          <p class="hint">Use raid (PvE) values, not PvP. Charged move energy cost is usually 33, 50 or 100.
+            "Damage delay" is when the hit lands after the move starts; leave it blank to estimate.</p>
+          <div class="row">
+            <button id="mv-save" class="primary">Add Move</button>
+            <button id="mv-cancel" class="ghost" hidden>Cancel edit</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Moves used by the simulator <span class="count" id="mv-count"></span></h2>
+          <div id="mv-list"></div>
+        </div>
+      </details>
     </section>
 
     <!-- SIMULATE -->

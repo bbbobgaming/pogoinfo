@@ -247,6 +247,57 @@
   });
   $('boss-search').addEventListener('input', renderBossPicker);
 
+  /* ---------- MOVE LOOKUP: a Pokémon's moves with raid and PvP numbers ---------- */
+  function pvpEffect(b) {
+    if (!b) return '';
+    const names = ['Own Attack', 'Own Defense', 'Opponent Attack', 'Opponent Defense'];
+    const parts = names.map((n, i) => (b[i] ? `${n} ${b[i] > 0 ? '+' : '−'}${Math.abs(b[i])}` : '')).filter(Boolean);
+    if (!parts.length) return '';
+    const ch = b[4] < 1 ? ` (${Math.round(b[4] * 1000) / 10}% chance)` : '';
+    return parts.join(', ') + ch;
+  }
+  function renderMoveLookup() {
+    const q = $('mvl-name').value.trim();
+    const sp = dexByName.get(q.toLowerCase());
+    if (!sp) {
+      $('mvl-out').innerHTML = q ? '<div class="empty">No Pokémon with that name — pick one from the suggestions.</div>' : '';
+      return;
+    }
+    const elite = new Set(sp.x || []);
+    const f1 = n => fmt(n, 1), f2 = n => fmt(n, 2);
+    const rows = (ids, kind) => ids.map(id => ({ id, m: DEX.moves[id] })).filter(r => r.m).map(r => {
+      const stab = sp.t.includes(r.m.type) ? 1.2 : 1;
+      return { ...r, stab, dps: r.m.duration ? r.m.power * stab / r.m.duration : 0 };
+    }).sort((a, b) => b.dps - a.dps).map(({ id, m, stab, dps }) => {
+      const tags = [elite.has(id) ? '<span class="tag legacy">Legacy / Elite TM</span>' : '',
+        id === 'RETURN' ? '<span class="tag purified">Purified only</span>' : '',
+        stab > 1 ? '<span class="tag stab">STAB</span>' : ''].join('');
+      const p = m.pvp;
+      const raid = kind === 'fast'
+        ? `<td class="num">${m.power}</td><td class="num">${m.energy}</td><td class="num">${m.duration}s</td><td class="num">${f1(dps)}</td><td class="num">${f1(m.energy / m.duration)}</td>`
+        : `<td class="num">${m.power}</td><td class="num">${m.energy}</td><td class="num">${m.duration}s</td><td class="num">${f1(dps)}</td>`;
+      const pvp = !p ? `<td class="num muted" colspan="${kind === 'fast' ? 5 : 3}">—</td>`
+        : kind === 'fast'
+          ? `<td class="num">${p.power}</td><td class="num">${p.energy}</td><td class="num">${p.turns}</td><td class="num">${f2(p.power * stab / p.turns)}</td><td class="num">${f2(p.energy / p.turns)}</td>`
+          : `<td class="num">${p.power}</td><td class="num">${p.energy}</td><td class="num">${p.energy ? f2(p.power * stab / p.energy) : '—'}</td>`;
+      return `<tr><td><b>${esc(m.name)}</b> ${typeBadge(m.type)}</td><td>${tags}</td>${raid}${pvp}
+        ${kind === 'charged' ? `<td class="effect">${esc(p ? pvpEffect(p.b) : '')}</td>` : ''}</tr>`;
+    }).join('');
+    const fastHead = `<tr><th rowspan="2">Fast move</th><th rowspan="2"></th><th colspan="5" class="grp">Raid</th><th colspan="5" class="grp">PvP</th></tr>
+      <tr><th class="num">Power</th><th class="num">Energy</th><th class="num">Time</th><th class="num" title="damage per second, with STAB">DPS</th><th class="num" title="energy per second">EPS</th>
+        <th class="num">Power</th><th class="num">Energy</th><th class="num">Turns</th><th class="num" title="damage per turn, with STAB">DPT</th><th class="num" title="energy per turn">EPT</th></tr>`;
+    const chargedHead = `<tr><th rowspan="2">Charged move</th><th rowspan="2"></th><th colspan="4" class="grp">Raid</th><th colspan="3" class="grp">PvP</th><th rowspan="2">PvP effect</th></tr>
+      <tr><th class="num">Power</th><th class="num" title="energy cost">Energy</th><th class="num">Time</th><th class="num" title="damage per second, with STAB">DPS</th>
+        <th class="num">Power</th><th class="num" title="energy cost">Energy</th><th class="num" title="damage per energy, with STAB">DPE</th></tr>`;
+    $('mvl-out').innerHTML = `<h3>${esc(sp.n)} ${sp.t.map(typeBadge).join('')}</h3>
+      <div class="table-scroll"><table class="move-table"><thead>${fastHead}</thead><tbody>${rows(sp.f, 'fast')}</tbody></table></div>
+      <div class="table-scroll"><table class="move-table"><thead>${chargedHead}</thead><tbody>${rows(sp.c, 'charged')}</tbody></table></div>
+      <p class="hint">Sorted by raid damage per second. DPS, DPT and DPE include the STAB bonus. Raid time is in seconds; a PvP turn is 0.5 s.
+        PvP effect: attack/defense stage changes after the move, e.g. "Own Attack −2" lowers your own attack.</p>`;
+  }
+  $('mvl-name').addEventListener('input', renderMoveLookup);
+  $('mvl-name').addEventListener('change', renderMoveLookup);
+
   /* ---------- MOVES ---------- */
   let editingMove = null;
   function syncEnergyLabel() { $('mv-energy-label').textContent = $('mv-kind').value === 'fast' ? 'Energy gained' : 'Energy cost'; }

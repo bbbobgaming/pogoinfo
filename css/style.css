@@ -176,3 +176,15 @@ a.event-card:hover { border-color: var(--accent); }
 .fight-bar .fight-meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; }
 .fight-bar .fight-change { margin-left: auto; text-decoration: none; }
 h2 img.boss-thumb { width: 34px; height: 34px; object-fit: contain; vertical-align: middle; margin: -8px 2px -6px 4px; }
+
+/* Moves tab: lookup tables and tags */
+.tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; margin: 1px 3px 1px 0; white-space: nowrap; }
+.tag.legacy { background: rgba(255, 159, 67, .18); color: #ffad5c; }
+.tag.purified { background: rgba(160, 196, 255, .16); color: #a9c8ff; }
+.tag.stab { background: rgba(80, 200, 120, .16); color: var(--good); }
+.table-scroll { overflow-x: auto; margin-bottom: 14px; }
+.move-table th.grp { text-align: center; color: var(--text); border-bottom: 1px solid var(--line); }
+.move-table td.effect { color: var(--muted); font-size: 12px; min-width: 140px; }
+.move-table td:first-child { white-space: nowrap; }
+details.advanced > summary { cursor: pointer; color: var(--muted); padding: 10px 4px; margin-bottom: 8px; }
+details.advanced > summary:hover { color: var(--text); }

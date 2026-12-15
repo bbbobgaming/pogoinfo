@@ -29,7 +29,9 @@ Double-click `index.html`, or open the GitHub Pages site. Everything you enter i
 - **Events** – current and upcoming Pokémon GO events from Leek Duck (name, type, dates, picture). Click one for the
   details on Leek Duck. Raid boss events are left out (see the Raid Boss tab). The last list is saved in the browser,
   so it still shows offline; events that are over are then marked "Ended".
-4. **Move data** (advanced) – the attack numbers the simulator uses. Filled in automatically; only edit to fix a value.
+4. **Moves** – pick a Pokémon to see every move it can learn, with raid and PvP numbers side by side, tags for
+   **Legacy / Elite TM** moves, **Purified only** (Return) and **STAB**, and short PvP effects (e.g. "Own Attack −2").
+   The simulator's own move numbers can still be edited under "Advanced" at the bottom (rarely needed).
 
 Screenshots are read inside your browser (Tesseract.js, loaded once from a CDN) and are never uploaded.
 
