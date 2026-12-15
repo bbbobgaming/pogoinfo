@@ -127,13 +127,9 @@
       <div class="card">
         <h2>Move lookup</h2>
         <div class="row filter-row">
-          <input id="mvl-name" placeholder="Type a Pokémon, e.g. Gengar or Mega Gengar" list="species-list" autocomplete="off">
+          <input id="mvl-name" placeholder="Type a Pokémon, e.g. Gengar" list="species-list" autocomplete="off">
+          <div class="seg" id="mvl-mode"><button data-mode="raid">Raid</button><button data-mode="pvp">PvP</button></div>
         </div>
-        <p class="hint" style="margin-top:0">Shows every move the Pokémon can learn, with its <b>raid</b> and <b>PvP</b> (Trainer Battle / GO Battle League)
-          numbers side by side.
-          <span class="tag legacy">Legacy / Elite TM</span> = only with an Elite TM (removed, Community Day or event moves).
-          <span class="tag purified">Purified only</span> = Return, learned when a Shadow Pokémon is purified.
-          <span class="tag stab">STAB</span> = same type as the Pokémon (×1.2 damage).</p>
         <div id="mvl-out"></div>
       </div>
 
@@ -221,7 +217,7 @@
   <footer>
     <b>Data from:</b>
     <ul class="credits">
-      <li><a href="https://leekduck.com/" target="_blank" rel="noopener">Leek Duck</a> — raid boss list, event list, dates and pictures (pictures are linked, not copied).</li>
+      <li><a href="https://leekduck.com/" target="_blank" rel="noopener">Leek Duck</a> — raid boss list, event list, dates, pictures and type icons (pictures and icons are linked, not copied).</li>
       <li><a href="https://github.com/bigfoott/ScrapedDuck" target="_blank" rel="noopener">ScrapedDuck</a> by bigfoott — Leek Duck's data in a form the app can read.</li>
       <li><a href="https://github.com/PokeMiners/game_masters" target="_blank" rel="noopener">PokeMiners game master</a> — Pokémon stats, types, move pools and attack numbers.</li>
       <li><a href="https://github.com/naptha/tesseract.js" target="_blank" rel="noopener">Tesseract.js</a> — reads your screenshots, inside your browser.</li>

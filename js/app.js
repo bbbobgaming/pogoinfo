@@ -248,53 +248,80 @@
   $('boss-search').addEventListener('input', renderBossPicker);
 
   /* ---------- MOVE LOOKUP: a Pokémon's moves with raid and PvP numbers ---------- */
+  /* Small type icon, linked from Leek Duck (nothing copied); offline it becomes a 3-letter label */
+  const typeIcon = t => (t ? `<span class="ticon" data-abbr="${t.slice(0, 3).toUpperCase()}" title="${cap(t)}"><img src="https://leekduck.com/assets/img/types/${t}.png" alt="${cap(t)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.parentNode.classList.add('fallback','tc-${t}');this.remove()"></span>` : '');
+  /* How much damage the Pokémon takes from each attacking type (Pokémon GO multipliers); ×1 is left out */
+  function typeMatchups(sp) {
+    const groups = [[2.56, 'Weak to', '×2.56 (double weakness)'], [1.6, 'Weak to', '×1.6'],
+      [0.625, 'Resists', '×0.625'], [0.390625, 'Resists', '×0.39 (double)'], [0.244140625, 'Resists', '×0.244 (triple)']];
+    const rows = groups.map(([v, kind, label]) => {
+      const types = GO.TYPES.filter(t => Math.abs(GO.effectiveness(t, sp.t) - v) < 1e-6);
+      return types.length ? `<tr><td class="mu-kind ${kind === 'Weak to' ? 'bad' : 'good'}">${kind} <b>${label}</b></td>
+        <td>${types.map(t => `<span class="mu-type">${typeIcon(t)}<span class="tc-${t}">${cap(t)}</span></span>`).join('')}</td></tr>` : '';
+    }).join('');
+    return `<h3>Type matchups <span class="count">damage ${esc(sp.n)} takes from each attack type</span></h3>
+      <div class="table-scroll"><table class="matchups"><tbody>${rows}</tbody></table></div>
+      <p class="hint move-key">Types not listed do normal damage (×1).</p>`;
+  }
   function pvpEffect(b) {
     if (!b) return '';
-    const names = ['Own Attack', 'Own Defense', 'Opponent Attack', 'Opponent Defense'];
+    const names = ['Self Atk', 'Self Def', 'Opp Atk', 'Opp Def'];
     const parts = names.map((n, i) => (b[i] ? `${n} ${b[i] > 0 ? '+' : '−'}${Math.abs(b[i])}` : '')).filter(Boolean);
     if (!parts.length) return '';
-    const ch = b[4] < 1 ? ` (${Math.round(b[4] * 1000) / 10}% chance)` : '';
-    return parts.join(', ') + ch;
+    return parts.join(', ') + (b[4] < 1 ? ` (${Math.round(b[4] * 1000) / 10}%)` : '');
   }
+  // Raid or PvP numbers; the choice is remembered in this browser
+  let moveMode = localStorage.getItem('pgr.moveMode') === 'pvp' ? 'pvp' : 'raid';
   function renderMoveLookup() {
+    document.querySelectorAll('#mvl-mode button').forEach(b => b.classList.toggle('active', b.dataset.mode === moveMode));
     const q = $('mvl-name').value.trim();
     const sp = dexByName.get(q.toLowerCase());
     if (!sp) {
       $('mvl-out').innerHTML = q ? '<div class="empty">No Pokémon with that name — pick one from the suggestions.</div>' : '';
       return;
     }
+    const pvp = moveMode === 'pvp';
     const elite = new Set(sp.x || []);
     const f1 = n => fmt(n, 1), f2 = n => fmt(n, 2);
-    const rows = (ids, kind) => ids.map(id => ({ id, m: DEX.moves[id] })).filter(r => r.m).map(r => {
-      const stab = sp.t.includes(r.m.type) ? 1.2 : 1;
-      return { ...r, stab, dps: r.m.duration ? r.m.power * stab / r.m.duration : 0 };
-    }).sort((a, b) => b.dps - a.dps).map(({ id, m, stab, dps }) => {
-      const tags = [elite.has(id) ? '<span class="tag legacy">Legacy / Elite TM</span>' : '',
-        id === 'RETURN' ? '<span class="tag purified">Purified only</span>' : '',
-        stab > 1 ? '<span class="tag stab">STAB</span>' : ''].join('');
-      const p = m.pvp;
-      const raid = kind === 'fast'
-        ? `<td class="num">${m.power}</td><td class="num">${m.energy}</td><td class="num">${m.duration}s</td><td class="num">${f1(dps)}</td><td class="num">${f1(m.energy / m.duration)}</td>`
-        : `<td class="num">${m.power}</td><td class="num">${m.energy}</td><td class="num">${m.duration}s</td><td class="num">${f1(dps)}</td>`;
-      const pvp = !p ? `<td class="num muted" colspan="${kind === 'fast' ? 5 : 3}">—</td>`
-        : kind === 'fast'
-          ? `<td class="num">${p.power}</td><td class="num">${p.energy}</td><td class="num">${p.turns}</td><td class="num">${f2(p.power * stab / p.turns)}</td><td class="num">${f2(p.energy / p.turns)}</td>`
-          : `<td class="num">${p.power}</td><td class="num">${p.energy}</td><td class="num">${p.energy ? f2(p.power * stab / p.energy) : '—'}</td>`;
-      return `<tr><td><b>${esc(m.name)}</b> ${typeBadge(m.type)}</td><td>${tags}</td>${raid}${pvp}
-        ${kind === 'charged' ? `<td class="effect">${esc(p ? pvpEffect(p.b) : '')}</td>` : ''}</tr>`;
-    }).join('');
-    const fastHead = `<tr><th rowspan="2">Fast move</th><th rowspan="2"></th><th colspan="5" class="grp">Raid</th><th colspan="5" class="grp">PvP</th></tr>
-      <tr><th class="num">Power</th><th class="num">Energy</th><th class="num">Time</th><th class="num" title="damage per second, with STAB">DPS</th><th class="num" title="energy per second">EPS</th>
-        <th class="num">Power</th><th class="num">Energy</th><th class="num">Turns</th><th class="num" title="damage per turn, with STAB">DPT</th><th class="num" title="energy per turn">EPT</th></tr>`;
-    const chargedHead = `<tr><th rowspan="2">Charged move</th><th rowspan="2"></th><th colspan="4" class="grp">Raid</th><th colspan="3" class="grp">PvP</th><th rowspan="2">PvP effect</th></tr>
-      <tr><th class="num">Power</th><th class="num" title="energy cost">Energy</th><th class="num">Time</th><th class="num" title="damage per second, with STAB">DPS</th>
-        <th class="num">Power</th><th class="num" title="energy cost">Energy</th><th class="num" title="damage per energy, with STAB">DPE</th></tr>`;
-    $('mvl-out').innerHTML = `<h3>${esc(sp.n)} ${sp.t.map(typeBadge).join('')}</h3>
-      <div class="table-scroll"><table class="move-table"><thead>${fastHead}</thead><tbody>${rows(sp.f, 'fast')}</tbody></table></div>
-      <div class="table-scroll"><table class="move-table"><thead>${chargedHead}</thead><tbody>${rows(sp.c, 'charged')}</tbody></table></div>
-      <p class="hint">Sorted by raid damage per second. DPS, DPT and DPE include the STAB bonus. Raid time is in seconds; a PvP turn is 0.5 s.
-        PvP effect: attack/defense stage changes after the move, e.g. "Own Attack −2" lowers your own attack.</p>`;
+    const table = (ids, kind) => {
+      const list = ids.map(id => ({ id, m: DEX.moves[id] })).filter(r => r.m && (!pvp || r.m.pvp)).map(r => {
+        const stab = sp.t.includes(r.m.type) ? 1.2 : 1, m = r.m, p = m.pvp;
+        const score = !pvp ? (m.duration ? m.power * stab / m.duration : 0)
+          : kind === 'fast' ? p.power * stab / p.turns : (p.energy ? p.power * stab / p.energy : 0);
+        return { ...r, stab, score };
+      }).sort((a, b) => b.score - a.score);
+      const head = !pvp
+        ? (kind === 'fast' ? ['Power', 'Energy', 'Time', 'DPS', 'EPS'] : ['Power', 'Energy', 'Time', 'DPS'])
+        : (kind === 'fast' ? ['Power', 'Energy', 'Turns', 'DPT', 'EPT'] : ['Power', 'Energy', 'DPE', 'Effect']);
+      const body = list.map(({ id, m, score }) => {
+        const mark = elite.has(id) ? '*' : id === 'RETURN' ? '**' : '';
+        const p = m.pvp;
+        const cells = !pvp
+          ? [m.power, m.energy, `${m.duration}s`, f1(score), ...(kind === 'fast' ? [f1(m.energy / m.duration)] : [])]
+          : kind === 'fast' ? [p.power, p.energy, p.turns, f2(score), f2(p.energy / p.turns)]
+            : [p.power, p.energy, f2(score)];
+        return `<tr><td class="mname tc-${m.type}" title="${esc(cap(m.type))}">${esc(m.name)}${mark} ${typeIcon(m.type)}</td>
+          ${cells.map(c => `<td class="num">${c}</td>`).join('')}
+          ${pvp && kind === 'charged' ? `<td class="effect">${esc(pvpEffect(p.b))}</td>` : ''}</tr>`;
+      }).join('');
+      return `<div class="table-scroll"><table class="move-table"><thead><tr><th>${kind === 'fast' ? 'Fast' : 'Charged'}</th>
+        ${head.map(h => `<th class="${h === 'Effect' ? '' : 'num'}">${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+    };
+    $('mvl-out').innerHTML = `<h3>${esc(sp.n)} ${sp.t.map(t => typeIcon(t) + typeBadge(t)).join(' ')}</h3>
+      ${table(sp.f, 'fast')}${table(sp.c, 'charged')}
+      <p class="hint move-key">* Legacy / Elite TM move · ** Purified only (Return) · Move names are colored by type.<br>
+        ${pvp ? 'PvP: DPT = damage per turn, EPT = energy per turn, DPE = damage per energy (a turn is 0.5 s). Effect = attack/defense change after the move.'
+          : 'Raid: DPS = damage per second, EPS = energy per second.'} Damage numbers include STAB (×1.2 when the move matches the Pokémon's type).</p>
+      ${typeMatchups(sp)}`;
   }
+  $('mvl-mode').addEventListener('click', e => {
+    const b = e.target.closest('button[data-mode]');
+    if (!b) return;
+    moveMode = b.dataset.mode;
+    localStorage.setItem('pgr.moveMode', moveMode);
+    renderMoveLookup();
+  });
+  renderMoveLookup();
   $('mvl-name').addEventListener('input', renderMoveLookup);
   $('mvl-name').addEventListener('change', renderMoveLookup);
 

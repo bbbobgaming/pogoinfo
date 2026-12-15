@@ -188,3 +188,36 @@ h2 img.boss-thumb { width: 34px; height: 34px; object-fit: contain; vertical-ali
 .move-table td:first-child { white-space: nowrap; }
 details.advanced > summary { cursor: pointer; color: var(--muted); padding: 10px 4px; margin-bottom: 8px; }
 details.advanced > summary:hover { color: var(--text); }
+
+/* Moves tab v2: Raid/PvP switch, move names colored by type, compact on phones */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex: none; }
+.seg button { border: 0; border-radius: 0; background: transparent; padding: 7px 14px; }
+.seg button.active { background: var(--accent); color: #fff; }
+.move-table td.mname { font-weight: 700; white-space: nowrap; }
+.move-key { font-size: 12px; }
+.tc-normal{color:#b5bcc2}.tc-fighting{color:#ec6f93}.tc-flying{color:#a9c0ee}.tc-poison{color:#c58de0}
+.tc-ground{color:#e8925f}.tc-rock{color:#d6c99f}.tc-bug{color:#a6d44a}.tc-ghost{color:#8d9ee6}
+.tc-steel{color:#82b6c9}.tc-fire{color:#ffa86a}.tc-water{color:#6aa9ec}.tc-grass{color:#7fd077}
+.tc-electric{color:#f6db55}.tc-psychic{color:#fb8b8f}.tc-ice{color:#8adbd0}
+.tc-dragon{color:#5ea6f5}.tc-dark{color:#b0a6c4}.tc-fairy{color:#f2a8ed}
+@media (max-width: 600px) {
+  .move-table { font-size: 12px; }
+  .move-table th, .move-table td { padding: 5px 4px; }
+  .move-table td.effect { min-width: 0; font-size: 11px; }
+  .filter-row #mvl-name { min-width: 0; }
+  .move-table td.mname, .move-table td:first-child { white-space: normal; }
+}
+
+/* Type icons (linked from Leek Duck) and the type matchups panel */
+.ticon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; vertical-align: -3px; }
+.ticon img { width: 16px; height: 16px; }
+.ticon.fallback { width: auto; font-size: 9px; font-weight: 800; letter-spacing: .02em; }
+.ticon.fallback::after { content: attr(data-abbr); }
+h3 .ticon { width: 18px; height: 18px; vertical-align: -4px; margin-right: 3px; }
+h3 .ticon img { width: 18px; height: 18px; }
+.matchups td { vertical-align: top; }
+.matchups td.mu-kind { white-space: nowrap; font-size: 12px; }
+.matchups td.mu-kind.bad { color: var(--bad); }
+.matchups td.mu-kind.good { color: var(--good); }
+.mu-type { display: inline-flex; align-items: center; gap: 4px; margin: 2px 12px 2px 0; font-weight: 600; white-space: nowrap; }
+@media (max-width: 600px) { .matchups td.mu-kind { white-space: normal; } .mu-type { margin-right: 8px; } }
