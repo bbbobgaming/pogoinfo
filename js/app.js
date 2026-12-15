@@ -423,7 +423,7 @@
   /* Move dropdowns: if the name matches a Pokédex entry, its own move pool comes first
      (moves not yet in your list get a "dex:" value and are added when you save). */
   function fillMoveSelects() {
-    const sp = dexByName.get($('pk-name').value.trim().toLowerCase());
+    const sp = pkFormEntry(); // the chosen Mega when "Mega" is ticked, so its own "+" move is offered
     for (const [id, kind, empty] of [['pk-fast', 'fast', '— choose —'], ['pk-charged1', 'charged', '— choose —'], ['pk-charged2', 'charged', '— none —']]) {
       const v = $(id).value;
       const own = S.moves.filter(m => m.kind === kind).sort((a, b) => a.name.localeCompare(b.name));
@@ -478,8 +478,8 @@
     $('pk-atk').value = e.a; $('pk-def').value = e.df; $('pk-sta').value = e.s;
     if ($('pk-mega').checked) $('pk-shadow').checked = false;
   }
-  $('pk-mega').addEventListener('input', applyPkSpecies);
-  $('pk-mega-form').addEventListener('input', applyPkSpecies);
+  $('pk-mega').addEventListener('input', () => { applyPkSpecies(); fillMoveSelects(); });
+  $('pk-mega-form').addEventListener('input', () => { applyPkSpecies(); fillMoveSelects(); });
   function readPkForm() {
     const e = pkFormEntry();
     const mega = $('pk-mega').checked && !!e && !!e.mega;
@@ -652,7 +652,9 @@
   }
 
   function moveOptions(item, kind, value, empty) {
-    const ids = item.sp ? (kind === 'fast' ? item.sp.f : item.sp.c).filter(hasRaidData) : [];
+    const megas = item.sp && item.mega ? megasFor(item.sp) : [];
+    const e = megas.length ? (megas.find(m => m.n === item.megaForm) || megas[0]) : item.sp; // a Mega also gets its own "+" move
+    const ids = e ? (kind === 'fast' ? e.f : e.c).filter(hasRaidData) : [];
     return `<option value="">${empty}</option>` + ids.map(id =>
       `<option value="${id}" ${id === value ? 'selected' : ''}>${esc(DEX.moves[id].name)} (${cap(DEX.moves[id].type)})</option>`).join('');
   }

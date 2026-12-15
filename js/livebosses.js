@@ -68,7 +68,8 @@ window.LiveBosses = (() => {
     if (!sp) return null;
     // raid bosses use the normal move pool: no elite/legacy moves, no Return
     const bad = new Set([...(sp.x || []), 'RETURN']);
-    const moves = ids => ids.filter(id => !bad.has(id) && DEX.moves[id] && DEX.moves[id].power != null).map(id => ({ ...DEX.moves[id] }));
+    // a Mega's own "+" move (TEMP_EVOLUTION_...) is left out like legacy moves: not known to be used by raid bosses
+    const moves = ids => ids.filter(id => !bad.has(id) && !id.startsWith('TEMP_EVOLUTION_') && DEX.moves[id] && DEX.moves[id].power != null).map(id => ({ ...DEX.moves[id] }));
     return {
       name, shadow, legendary: !!sp.l, mega: !!sp.mega, types: [...sp.t], atk: sp.a, def: sp.df, sta: sp.s,
       fastMoves: moves(sp.f), chargedMoves: moves(sp.c), image: null,
@@ -167,7 +168,7 @@ window.LiveBosses = (() => {
     const pad = n => String(n).padStart(2, '0');
     return {
       generated: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
-      source: 'Raid list, dates and pictures: Leek Duck (via ScrapedDuck and its event pages). Stats and moves: PokeMiners game master.',
+      source: 'Raid list, dates and pictures: Leek Duck (via ScrapedDuck and its event pages). Stats and moves: game master (alexelgt copy).',
       bosses: [...bosses.values()], live: true, fetchedAt: now.getTime(), missing, rotatedOut,
     };
   }

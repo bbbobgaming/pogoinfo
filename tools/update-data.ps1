@@ -1,7 +1,7 @@
 # Builds the app's data files. Run via update-data.cmd in the project folder.
 #   data/bosses.js  - raid bosses on Leek Duck's current raid page (via ScrapedDuck), with their dates (from
 #                     Leek Duck's event schedule), stats, raid moves and an image link
-#   data/pokedex.js - every Pokemon's types/base stats/move pool + raid move values (PokeMiners game master),
+#   data/pokedex.js - every Pokemon's types/base stats/move pool + raid move values (alexelgt copy of the game master),
 #                     used to fill in your Pokemon from screenshots and the name autocomplete.
 param([int]$DaysAhead = 35)
 $ErrorActionPreference = 'Stop'
@@ -26,7 +26,7 @@ function Save-Js([string]$file, [string]$var, $obj, [int]$depth) {
 
 $raids  = Get-Json 'https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/raids.json' 'raids.json'
 $events = Get-Json 'https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/events.json' 'events.json'
-$gm     = Get-Json 'https://raw.githubusercontent.com/PokeMiners/game_masters/master/latest/latest.json' 'gamemaster.json'
+$gm     = Get-Json 'https://raw.githubusercontent.com/alexelgt/game_masters/master/GAME_MASTER.json' 'gamemaster.json'
 
 Write-Host 'Indexing game master ...'
 $pokemon = @{}; $moves = @{}; $numMoves = @{}; $pvpMoves = @{}
@@ -39,9 +39,10 @@ foreach ($e in $gm) {
     if ($id -isnot [string]) { $name = $e.templateId -replace '^V\d+_MOVE_', ''; $numMoves["$id"] = $name; $id = $name }
     $moves[$id] = $d.moveSettings
   }
-  elseif ($d.combatMove -and $e.templateId -match '^COMBAT_V\d+_MOVE_(.+)$') {
+  elseif ($d.combatMove -and $e.templateId -match '^COMBAT_V(\d+|M)_MOVE_(.+)$') {
     # PvP (Trainer Battles / GO Battle League) numbers are separate from the raid ones
-    $pvpMoves[$Matches[1]] = $d.combatMove
+    # (COMBAT_VM_... are the Megas' own "+" moves)
+    $pvpMoves[$Matches[2]] = $d.combatMove
   }
 }
 
@@ -58,8 +59,10 @@ function Get-Move($ref) {
   $m = $moves[$id]
   if (-not $m) { return $null }
   $kind = if ($id -match '_FAST$') { 'fast' } else { 'charged' }
+  # a Mega's own "+" move (id TEMP_EVOLUTION_MEGA_..._POKEMON_X): named after its animation until PvPoke names it
+  $nm = if ($id -match '^TEMP_EVOLUTION_' -and $m.vfxName) { (Format-Name ([string]$m.vfxName).ToUpper()) + '+' } else { Format-Name $id }
   [ordered]@{
-    name = Format-Name $id; type = Get-Type $m.pokemonType; kind = $kind
+    name = $nm; type = Get-Type $m.pokemonType; kind = $kind
     power = [double]$(if ($m.power) { $m.power } else { 0 })
     energy = [math]::Abs([int]$m.energyDelta)
     duration = [double]$m.durationMs / 1000
@@ -128,7 +131,9 @@ foreach ($e in $gm) {
     $mname = if ($evo -eq 'PRIMAL') { "Primal $($baseName[$sid])" } else { "Mega $($baseName[$sid])" }
     if ($evo -match '^MEGA_(.+)$') { $mname += " $($Matches[1])" }
     $mt = @(@((Get-Type $ov.typeOverride1), (Get-Type $ov.typeOverride2)) | Where-Object { $_ })
-    $m = [ordered]@{ n = $mname; b = $baseName[$sid]; d = $dex; t = $mt; a = $ov.stats.baseAttack; df = $ov.stats.baseDefense; s = $ov.stats.baseStamina; f = $fast; c = $charged; sh = $false; mega = $true }
+    $mc = $charged
+    if ($ov.specialMove -and $dexMoves.Contains([string]$ov.specialMove)) { $mc = @($charged + [string]$ov.specialMove) }
+    $m = [ordered]@{ n = $mname; b = $baseName[$sid]; d = $dex; t = $mt; a = $ov.stats.baseAttack; df = $ov.stats.baseDefense; s = $ov.stats.baseStamina; f = $fast; c = $mc; sh = $false; mega = $true }
     if ($elite.Count) { $m.x = $elite }
     if ($isLeg) { $m.l = 1 }
     [void]$dexList.Add($m)
@@ -155,7 +160,11 @@ if ($pvpPokemon) {
     if ($pm.moveId -match '^HIDDEN_POWER_') { $id = 'HIDDEN_POWER_FAST' }
     if (-not $dexMoves.Contains($id)) {
       $named = $byName["$kind|$(& $plain $pm.name)"]
-      if ($named) { $id = $named }
+      if ($named) {
+        $id = $named
+        # a Mega's own "+" move found by its animation name: use PvPoke's proper spelling
+        if ($id -match '^TEMP_EVOLUTION_') { $dexMoves[$id].name = $pm.name }
+      }
       # PvPoke's own variants ("(Speculative)", per-Pokemon versions) are not real game moves.
       # "+" moves (Surf+) are real: stronger Mega-only versions, kept as their own moves.
       elseif ($pm.name -match '[(]' -or $pm.moveId -match '_FAST_') { continue }
@@ -176,7 +185,8 @@ if ($pvpPokemon) {
       else { $bs = $pm.buffs }
       $pv.b = @([int]$bs[0], [int]$bs[1], [int]$bo[0], [int]$bo[1], $ch)
     }
-    $dexMoves[$id].pvp = $pv
+    # the game master's own PvP numbers win; PvPoke fills in what it lacks
+    if (-not $dexMoves[$id].pvp) { $dexMoves[$id].pvp = $pv }
   }
   # Pokemon are matched by Pokedex number and base stats (forms and Megas have their own stats)
   $dexIndex = @{}
@@ -189,14 +199,27 @@ if ($pvpPokemon) {
     $pf = @($pe.fastMoves | ForEach-Object { $moveMap["fast|$_"] } | Where-Object { $_ })
     $pc = @(@($pe.chargedMoves) + @($pe.extraChargedMoves) | Where-Object { $_ } | ForEach-Object { $moveMap["charged|$_"] } | Where-Object { $_ })
     $px = @(@($pe.eliteMoves) + @($pe.legacyMoves) | Where-Object { $_ } | ForEach-Object { if ($moveMap["fast|$_"]) { $moveMap["fast|$_"] } else { $moveMap["charged|$_"] } } | Where-Object { $_ })
+    $plusIds = @(@($pe.extraChargedMoves) | Where-Object { $_ -match '_PLUS$' } | ForEach-Object { $moveMap["charged|$_"] } | Where-Object { $_ })
     foreach ($t in $targets) {
       $t.f = @(@($t.f) + $pf | Select-Object -Unique)
-      $t.c = @(@($t.c) + $pc | Select-Object -Unique)
-      # PvPoke's elite / legacy list is newer than the game master's
-      if ($px.Count) { $t.x = @($px | Select-Object -Unique) } elseif ($t.Contains('x')) { $t.Remove('x') }
+      $c = @($t.c)
+      $own = @($c | Where-Object { $_ -match '^TEMP_EVOLUTION_' })
+      foreach ($id in $pc) {
+        # a "+" move the game already gives this Mega under its own id: just take PvPoke's name for it
+        if ($own.Count -and $plusIds -contains $id) { $dexMoves[$own[0]].name = $dexMoves[$id].name; continue }
+        if ($c -notcontains $id) { $c += $id }
+      }
+      $t.c = $c
+      # legacy / Elite TM marks from both the game master and PvPoke
+      $x = @(@($t.x) + $px | Where-Object { $_ } | Select-Object -Unique)
+      if ($x.Count) { $t.x = $x }
     }
     $matched++
   }
+  # drop PvPoke-only moves no Pokemon ended up with (e.g. a "+" move the game has under the Mega's own id)
+  $used = @{}; foreach ($e in $dexList) { foreach ($id in @($e.f) + @($e.c)) { $used[$id] = 1 } }
+  foreach ($id in @($dexMoves.Keys)) { if ($null -eq $dexMoves[$id].power -and -not $used[$id]) { $dexMoves.Remove($id) } }
+  $newMoves = @($dexMoves.Values | Where-Object { $null -eq $_.power } | ForEach-Object { $_.name })
   Write-Host "  PvPoke: $matched Pokemon matched, $($pvpMoveList.Count) moves"
   if ($newMoves.Count) { Write-Host "  Moves with PvP numbers only (no raid numbers yet): $($newMoves -join ', ')" }
 }
@@ -341,7 +364,7 @@ if ($rotatedOut.Count) { Write-Host "  Left out (raid dates over): $($rotatedOut
 
 Save-Js 'bosses.js' 'BOSS_DATA' ([ordered]@{
     generated = $now.ToString('yyyy-MM-dd HH:mm')
-    source = 'Raid list, dates and pictures: Leek Duck (via ScrapedDuck and its event pages). Stats and moves: PokeMiners game master.'
+    source = 'Raid list, dates and pictures: Leek Duck (via ScrapedDuck and its event pages). Stats and moves: game master (alexelgt copy).'
     bosses = @($bosses.Values)
     rotatedOut = @($rotatedOut)
   }) 8
