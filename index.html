@@ -36,6 +36,18 @@
         <div id="boss-picker"></div>
         <p class="hint" id="boss-data-info"></p>
       </div>
+      <div class="card" id="counters-card">
+        <h2>Recommended counters</h2>
+        <div class="ctr-opts" id="ctr-opts">
+          <label><input type="checkbox" data-ctr="mine"> Only my Pokémon</label>
+          <label class="ctr-all ctr-mine"><input type="checkbox" data-ctr="mega"> Megas</label>
+          <label class="ctr-all ctr-mine"><input type="checkbox" data-ctr="shadow"> Shadows</label>
+          <label class="ctr-all"><input type="checkbox" data-ctr="legacy"> Legacy moves</label>
+          <label class="ctr-all"><select data-ctr="level"><option value="40">Level 40</option><option value="50">Level 50</option></select></label>
+        </div>
+        <div id="ctr-out"></div>
+        <p class="hint" id="ctr-note"></p>
+      </div>
       <div class="card" id="boss-details">
         <div class="boss-head">
           <img id="boss-img" alt="" hidden referrerpolicy="no-referrer">

@@ -70,6 +70,7 @@
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
     if (name === 'sim') { renderFightBar(); renderTeam(); renderTeamNote(); autoPickParty(); }
+    if (name === 'boss') renderCounters();
   }
   document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   document.addEventListener('click', e => {
@@ -100,6 +101,7 @@
     if (b.image) { im.onerror = () => (im.hidden = true); im.src = b.image; }
     renderBossMoves();
     renderBossSummary();
+    renderCounters();
   }
   function renderBossSummary() {
     const b = S.boss;
@@ -125,11 +127,11 @@
     $(id).addEventListener('input', e => {
       S.boss[k] = e.target.value;
       if (id === 'boss-name') { S.boss.image = null; $('boss-img').hidden = true; } // picture no longer matches
-      save(); renderBossSummary();
+      save(); renderBossSummary(); renderCounters();
     });
   }
-  $('boss-type1').addEventListener('change', e => { S.boss.types[0] = e.target.value; save(); });
-  $('boss-type2').addEventListener('change', e => { S.boss.types[1] = e.target.value; save(); });
+  $('boss-type1').addEventListener('change', e => { S.boss.types[0] = e.target.value; save(); renderCounters(); });
+  $('boss-type2').addEventListener('change', e => { S.boss.types[1] = e.target.value; save(); renderCounters(); });
   $('boss-tier').addEventListener('change', e => {
     const t = GO.TIERS[e.target.value];
     S.boss.tier = e.target.value;
@@ -141,7 +143,7 @@
     if (cb.type !== 'checkbox' || !cb.dataset.key) return;
     const arr = S.boss[cb.dataset.key];
     if (cb.checked) { if (!arr.includes(cb.value)) arr.push(cb.value); } else S.boss[cb.dataset.key] = arr.filter(x => x !== cb.value);
-    save();
+    save(); renderCounters();
   });
 
   /* ---------- BOSS PICKER (this month's bosses from data/bosses.js) ---------- */
@@ -243,9 +245,127 @@
     autoPickParty();
   }
 
+  /* ---------- RECOMMENDED COUNTERS: a quick estimate for every Pokémon against the picked boss ----------
+     For each Pokémon and moveset: damage per second against the boss (fast moves until the charged move is
+     affordable, then the charged move) and how long it lasts against the boss's attacks (averaged over the
+     boss's possible movesets). Score = (DPS³ × total damage)^¼, the usual community "rating". */
+  const ctrOpt = Object.assign({ mine: false, mega: true, shadow: true, legacy: true, level: 40 },
+    (() => { try { return JSON.parse(localStorage.getItem('pgr.counters')) || {}; } catch { return {}; } })());
+  function rankCounters() {
+    const b = S.boss;
+    const bf = b.fastMoves.map(moveById).filter(Boolean), bc = b.chargedMoves.map(moveById).filter(Boolean);
+    const bTypes = b.types.filter(Boolean);
+    const cpmB = num(b.cpm);
+    if (!bf.length || !bc.length || !bTypes.length || isNaN(cpmB) || isNaN(num(b.atk))) return null;
+    const bAtk = (num(b.atk) + 15) * cpmB, bDef = (num(b.def) + 15) * cpmB;
+    const wTypes = (GO.WEATHER[S.settings.weather] || GO.WEATHER.none).types;
+    const mult = (m, aT, dT) => GO.effectiveness(m.type, dT) * (aT.includes(m.type) ? 1.2 : 1) * (wTypes.includes(m.type) ? 1.2 : 1);
+    const dmg = (m, atk, def, aT, dT) => Math.floor(0.5 * m.power * (atk / def) * mult(m, aT, dT)) + 1;
+    const E = m => Math.max(1, Math.abs(m.energy));
+    function rate(a, fasts, chargeds) {
+      // boss damage per second to this attacker (a boss attack is followed by about 2 s of waiting)
+      let inc = 0;
+      for (const f of bf) for (const c of bc) {
+        const k = E(c) / E(f);
+        inc += (k * dmg(f, bAtk, a.def, bTypes, a.types) + dmg(c, bAtk, a.def, bTypes, a.types)) / (k * (f.duration + 2) + c.duration + 2);
+      }
+      inc /= bf.length * bc.length;
+      const lasts = a.hp / inc;
+      let best = null;
+      for (const f of fasts) {
+        const fd = dmg(f, a.atk, bDef, a.types, bTypes), fdps = fd / f.duration;
+        const eps = E(f) / f.duration + 0.5 * inc; // energy from fast moves and from damage taken
+        for (const c of chargeds) {
+          const t = E(c) / eps;
+          const dps = Math.max(fdps, (fdps * t + dmg(c, a.atk, bDef, a.types, bTypes)) / (t + c.duration));
+          const score = Math.pow(dps * dps * dps * dps * lasts, 0.25);
+          if (!best || score > best.score) best = { score, dps, lasts, f, c };
+        }
+      }
+      return best;
+    }
+    const out = [];
+    if (ctrOpt.mine) {
+      for (const p of S.pokemon) {
+        if ((p.mega && !ctrOpt.mega) || (p.shadow && !ctrOpt.shadow)) continue;
+        const cpm = GO.cpmAt(p.level), sh = p.shadow ? GO.BATTLE.shadowAtk : 1, shd = p.shadow ? GO.BATTLE.shadowDef : 1;
+        const a = { types: p.types.filter(Boolean), atk: (p.atk + p.ivA) * cpm * sh, def: (p.def + p.ivD) * cpm * shd, hp: Math.max(10, Math.floor((p.sta + p.ivS) * cpm)) };
+        const fasts = [moveById(p.fast)].filter(m => m && m.power != null), chargeds = (p.charged || []).map(moveById).filter(m => m && m.power != null);
+        if (!fasts.length || !chargeds.length) continue;
+        const r = rate(a, fasts, chargeds);
+        if (r) out.push({ ...r, name: (p.shadow ? 'Shadow ' : '') + p.name, look: p.name, types: a.types, sub: `Lv ${p.level} · ${p.ivA}/${p.ivD}/${p.ivS}`, fx: false, cx: false });
+      }
+      return out.sort((x, y) => y.score - x.score).slice(0, 30);
+    }
+    const cpm = GO.cpmAt(ctrOpt.level), seen = new Map();
+    for (const sp of DEX.pokemon) {
+      if (/Eternamax/.test(sp.n) || (sp.mega && !ctrOpt.mega)) continue; // Eternamax can't be owned
+      const x = new Set(sp.x || []);
+      const ok = id => hasRaidData(id) && (ctrOpt.legacy || (!x.has(id) && id !== 'RETURN'));
+      const variants = [{ name: sp.n, sh: false }];
+      if (ctrOpt.shadow && sp.sh && !sp.mega) variants.push({ name: 'Shadow ' + sp.n, sh: true });
+      for (const v of variants) {
+        const fasts = sp.f.filter(ok).map(id => ({ id, ...DEX.moves[id] }));
+        const chargeds = sp.c.filter(ok).filter(id => !(v.sh && id === 'RETURN')).map(id => ({ id, ...DEX.moves[id] }));
+        if (!fasts.length || !chargeds.length) continue;
+        const a = { types: sp.t, atk: sp.a * cpm * (v.sh ? GO.BATTLE.shadowAtk : 1), def: sp.df * cpm * (v.sh ? GO.BATTLE.shadowDef : 1), hp: Math.max(10, Math.floor(sp.s * cpm)) };
+        const r = rate(a, fasts, chargeds);
+        if (!r) continue;
+        const prev = seen.get(v.name);
+        if (prev && prev.score >= r.score) continue;
+        seen.set(v.name, { ...r, name: v.name, look: sp.n, types: sp.t, fx: x.has(r.f.id), cx: x.has(r.c.id) || r.c.id === 'RETURN' });
+      }
+    }
+    return [...seen.values()].sort((x, y) => y.score - x.score).slice(0, 12);
+  }
+  function renderCounters() {
+    document.querySelectorAll('#ctr-opts [data-ctr]').forEach(el => {
+      const k = el.dataset.ctr;
+      if (el.type === 'checkbox') el.checked = !!ctrOpt[k]; else el.value = String(ctrOpt[k]);
+    });
+    document.querySelectorAll('#ctr-opts .ctr-all').forEach(l => (l.hidden = ctrOpt.mine && !l.classList.contains('ctr-mine')));
+    const list = rankCounters();
+    const w = GO.WEATHER[S.settings.weather] || GO.WEATHER.none;
+    if (!list) { $('ctr-out').innerHTML = '<div class="empty">Pick a boss above to see the best Pokémon to fight it.</div>'; $('ctr-note').textContent = ''; return; }
+    if (!list.length) {
+      $('ctr-out').innerHTML = `<div class="empty">${ctrOpt.mine ? 'No Pokémon in My Pokémon (with moves) to rank yet.' : 'Nothing to show with these switches.'}</div>`;
+    } else {
+      const top = list[0].score;
+      $('ctr-out').innerHTML = `<div class="ctr-grid">${list.map((r, i) => `<button type="button" class="ctr-card" data-look="${esc(r.look)}" title="Open ${esc(r.look)} in the Moves tab">
+        <span class="ctr-rank">${i + 1}</span>
+        <span class="ctr-name">${esc(r.name)} ${r.types.map(typeIcon).join('')}</span>
+        <span class="ctr-moves"><span class="tc-${r.f.type}">${esc(r.f.name)}${r.fx ? '*' : ''}</span> / <span class="tc-${r.c.type}">${esc(r.c.name)}${r.cx ? '*' : ''}</span></span>
+        <span class="ctr-bar"><span style="width:${Math.max(4, Math.round(r.score / top * 100))}%"></span></span>
+        <span class="ctr-sub">${r.sub ? r.sub + ' · ' : ''}${Math.round(r.score / top * 100)}% · ${fmt(r.dps, 1)} DPS · lasts ~${Math.round(r.lasts)}s</span>
+      </button>`).join('')}</div>`;
+    }
+    $('ctr-note').innerHTML = (ctrOpt.mine
+      ? 'Your own Pokémon with their saved level, IVs and moves.'
+      : `Every Pokémon at level ${ctrOpt.level} with IVs 0/0/0 (yours with better IVs do better), each with its best moveset. * = legacy / Elite TM move.`)
+      + ` Weather: ${esc(w.label)} (change it on the Simulate tab). A quick estimate against the boss's possible moves — the Simulate tab runs full battles with your own Pokémon.`;
+  }
+  $('ctr-opts').addEventListener('change', e => {
+    const k = e.target.dataset.ctr;
+    if (!k) return;
+    ctrOpt[k] = e.target.type === 'checkbox' ? e.target.checked : num(e.target.value);
+    localStorage.setItem('pgr.counters', JSON.stringify(ctrOpt));
+    renderCounters();
+  });
+  $('ctr-out').addEventListener('click', e => {
+    const c = e.target.closest('.ctr-card');
+    if (!c) return;
+    $('mvl-name').value = c.dataset.look;
+    showTab('moves');
+    renderMoveLookup();
+    window.scrollTo(0, 0);
+  });
+
   $('boss-picker').addEventListener('click', e => {
     const card = e.target.closest('[data-boss]');
-    if (card) applyBoss(BD.bosses[+card.dataset.boss]);
+    if (!card) return;
+    applyBoss(BD.bosses[+card.dataset.boss]);
+    // on phones the counters are below the long boss list: bring them into view
+    if (matchMedia('(max-width: 600px)').matches) $('counters-card').scrollIntoView({ behavior: 'smooth' });
   });
   $('boss-search').addEventListener('input', renderBossPicker);
 
