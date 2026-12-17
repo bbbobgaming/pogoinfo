@@ -279,7 +279,9 @@
     const q = $('mvl-name').value.trim();
     const sp = dexByName.get(q.toLowerCase());
     if (!sp) {
-      $('mvl-out').innerHTML = q ? '<div class="empty">No Pokémon with that name — pick one from the suggestions.</div>' : '';
+      const mids = moveByName.get(q.toLowerCase());
+      if (mids) return renderMoveLearners(mids);
+      $('mvl-out').innerHTML = q ? '<div class="empty">No Pokémon or move with that name — pick one from the suggestions.</div>' : '';
       return;
     }
     const pvp = moveMode === 'pvp';
@@ -323,6 +325,60 @@
         "Damage numbers include STAB (×1.2 when the move matches the Pokémon's type)."].map(s => `<li>${esc(s)}</li>`).join('')}</ul>
       ${typeMatchups(sp)}`;
   }
+  // Move names for the search box (a Pokémon name wins if both match)
+  const moveByName = new Map();
+  if (DEX) {
+    for (const [id, m] of Object.entries(DEX.moves)) {
+      const k = m.name.toLowerCase();
+      if (!moveByName.has(k)) moveByName.set(k, []);
+      moveByName.get(k).push(id);
+    }
+    const monNames = DEX.pokemon.map(p => p.n);
+    const moveNames = [...new Set(Object.values(DEX.moves).map(m => m.name))].filter(n => !dexByName.has(n.toLowerCase())).sort();
+    $('mvl-list').innerHTML = [...monNames, ...moveNames].map(n => `<option value="${esc(n)}">`).join('');
+  }
+  // A move: its numbers, then every Pokémon that can learn it (strongest attackers first)
+  function renderMoveLearners(ids) {
+    const pvp = moveMode === 'pvp';
+    const f1 = n => fmt(n, 1), f2 = n => fmt(n, 2);
+    const m = DEX.moves[ids[0]], fast = m.kind === 'fast', p = m.pvp;
+    const head = !pvp ? (fast ? ['Power', 'Energy', 'Time', 'DPS', 'EPS'] : ['Power', 'Energy', 'Time', 'DPS'])
+      : (fast ? ['Power', 'Energy', 'Turns', 'DPT', 'EPT'] : ['Power', 'Energy', 'DPE', 'Effect']);
+    let cells;
+    if (!pvp) cells = m.power == null ? Array(head.length).fill('—')
+      : [m.power, m.energy, `${m.duration}s`, f1(m.power / m.duration), ...(fast ? [f1(m.energy / m.duration)] : [])];
+    else if (!p) cells = Array(head.length).fill('—');
+    else cells = fast ? [p.power, p.energy, `${p.turns} (${p.turns / 2}s)`, f2(p.power / p.turns), f2(p.energy / p.turns)]
+      : [p.power, p.energy, f2(p.energy ? p.power / p.energy : 0), pvpEffect(p.b)];
+    const table = `<div class="table-scroll"><table class="move-table"><thead><tr><th>${fast ? 'Fast' : 'Charged'}</th>
+      ${head.map(h => `<th class="${h === 'Effect' ? '' : 'num'}">${h}</th>`).join('')}</tr></thead>
+      <tbody><tr><td class="mname tc-${m.type}">${esc(m.name)} ${typeIcon(m.type)}</td>
+      ${cells.map((c, i) => `<td class="${head[i] === 'Effect' ? 'effect' : 'num'}">${esc(String(c))}</td>`).join('')}</tr></tbody></table></div>`;
+    const idSet = new Set(ids);
+    const learners = DEX.pokemon.filter(s => [...s.f, ...s.c].some(id => idSet.has(id))).sort((a, b) => b.a - a.a);
+    const legacy = s => (s.x || []).some(id => idSet.has(id));
+    const chip = s => `<button type="button" class="mon-chip${s.t.includes(m.type) ? ` stab tc-${m.type}` : ''}" data-mon="${esc(s.n)}"
+      title="${esc(s.t.map(cap).join(' / '))} · Attack ${s.a}">${esc(s.n)}${legacy(s) ? '*' : ''}</button>`;
+    const group = (title, list) => list.length ? `<h3>${title} <span class="sub">(${list.length})</span></h3><div class="mon-chips">${list.map(chip).join('')}</div>` : '';
+    const normal = learners.filter(s => !legacy(s)), old = learners.filter(legacy);
+    $('mvl-out').innerHTML = `<h3>${esc(m.name)} ${typeIcon(m.type)}${typeBadge(m.type)} <span class="sub">${fast ? 'Fast' : 'Charged'} move</span></h3>
+      ${table}
+      ${learners.length ? group('Pokémon that learn it', normal) + group('Legacy / Elite TM only', old) : '<div class="empty">No Pokémon learns this move right now.</div>'}
+      <ul class="hint move-key">${[
+        'Strongest attackers first (highest base Attack). Click a Pokémon to see all its moves.',
+        `Colored and outlined = same type as the move (STAB, ×1.2 damage).`,
+        '* Legacy / Elite TM only for that Pokémon',
+        ...(pvp ? ['DPT = damage per turn', 'EPT = energy per turn', 'DPE = damage per energy (a turn is 0.5 s)']
+          : ['DPS = damage per second', 'EPS = energy per second']),
+        'Numbers here are without STAB.'].map(s => `<li>${esc(s)}</li>`).join('')}</ul>`;
+  }
+  $('mvl-out').addEventListener('click', e => {
+    const b = e.target.closest('.mon-chip');
+    if (!b) return;
+    $('mvl-name').value = b.dataset.mon;
+    renderMoveLookup();
+    $('mvl-name').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
   $('mvl-mode').addEventListener('click', e => {
     const b = e.target.closest('button[data-mode]');
     if (!b) return;

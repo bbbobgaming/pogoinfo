@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pokémon GO Raid Simulator</title>
+  <title>pogoinfo</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <header>
-    <h1>Raid Simulator</h1>
+    <h1>pogoinfo</h1>
     <nav id="tabs">
       <button data-tab="boss" class="active"><span class="lbl-long">Raid Boss</span><span class="lbl-short">Boss</span></button>
       <button data-tab="pokemon"><span class="lbl-long">My Pokémon</span><span class="lbl-short">Pokémon</span></button>
@@ -126,8 +126,9 @@
     <section id="tab-moves" class="tab">
       <div class="card">
         <h2>Move lookup</h2>
+        <p class="hint" style="margin:-8px 0 10px">Type a Pokémon to see its moves, or a move to see which Pokémon learn it.</p>
         <div class="row filter-row">
-          <input id="mvl-name" placeholder="Type a Pokémon, e.g. Gengar" list="species-list" autocomplete="off">
+          <input id="mvl-name" placeholder="Type a Pokémon or a move, e.g. Gengar or Shadow Ball" list="mvl-list" autocomplete="off">
           <div class="seg" id="mvl-mode"><button data-mode="raid">Raid</button><button data-mode="pvp">PvP</button></div>
         </div>
         <div id="mvl-out"></div>
@@ -168,6 +169,7 @@
 
     <!-- SIMULATE -->
     <section id="tab-sim" class="tab">
+      <h2 class="page-title">Raid Simulator</h2>
       <div class="card fight-bar" id="fight-bar"></div>
       <div class="card">
         <h2>Battle Party</h2>
@@ -228,6 +230,7 @@
   </footer>
 
   <datalist id="species-list"></datalist>
+  <datalist id="mvl-list"></datalist>
 
   <dialog id="file-dialog">
     <h2>Data file on this computer</h2>

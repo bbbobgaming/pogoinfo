@@ -243,3 +243,10 @@ h3 .ticon img { width: 18px; height: 18px; }
 /* Moves tab key: one note per row */
 ul.move-key { list-style: none; padding: 0; margin: 4px 0 14px; }
 ul.move-key li { margin: 2px 0; }
+/* Moves tab: Pokémon that learn a move */
+.mon-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.mon-chip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 13px; cursor: pointer; }
+.mon-chip:not(.stab) { color: var(--text); }
+.mon-chip:not(.stab):hover { border-color: var(--muted); }
+.mon-chip.stab { border-color: currentColor; font-weight: 600; }
+.page-title { margin: 0 0 12px; font-size: 18px; }

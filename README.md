@@ -1,4 +1,4 @@
-# Pokémon GO Raid Simulator
+# pogoinfo — Pokémon GO raid simulator and info
 
 Simulates a raid against the current raid bosses using your own Pokémon.
 Fan-made, for personal non-commercial use. Not affiliated with Niantic, Nintendo, The Pokémon Company or Leek Duck.
