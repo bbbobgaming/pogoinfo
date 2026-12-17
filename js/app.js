@@ -293,9 +293,9 @@
         const fasts = [moveById(p.fast)].filter(m => m && m.power != null), chargeds = (p.charged || []).map(moveById).filter(m => m && m.power != null);
         if (!fasts.length || !chargeds.length) continue;
         const r = rate(a, fasts, chargeds);
-        if (r) out.push({ ...r, name: (p.shadow ? 'Shadow ' : '') + p.name, look: p.name, types: a.types, sub: `Lv ${p.level} · ${p.ivA}/${p.ivD}/${p.ivS}`, fx: false, cx: false });
+        if (r) out.push({ ...r, name: (p.shadow ? 'Shadow ' : '') + p.name, look: p.name, sp: dexByName.get(p.name.toLowerCase()), types: a.types, sub: `Lv ${p.level} · ${p.ivA}/${p.ivD}/${p.ivS}`, fx: false, cx: false });
       }
-      return out.sort((x, y) => y.score - x.score).slice(0, 30);
+      return out.sort((x, y) => y.score - x.score).slice(0, 6);
     }
     const cpm = GO.cpmAt(ctrOpt.level), seen = new Map();
     for (const sp of DEX.pokemon) {
@@ -313,10 +313,22 @@
         if (!r) continue;
         const prev = seen.get(v.name);
         if (prev && prev.score >= r.score) continue;
-        seen.set(v.name, { ...r, name: v.name, look: sp.n, types: sp.t, fx: x.has(r.f.id), cx: x.has(r.c.id) || r.c.id === 'RETURN' });
+        seen.set(v.name, { ...r, name: v.name, look: sp.n, sp, types: sp.t, fx: x.has(r.f.id), cx: x.has(r.c.id) || r.c.id === 'RETURN' });
       }
     }
-    return [...seen.values()].sort((x, y) => y.score - x.score).slice(0, 12);
+    return [...seen.values()].sort((x, y) => y.score - x.score).slice(0, 6);
+  }
+  /* Pokémon picture from Leek Duck (linked, not copied): the form's own picture, else the normal form's, else none */
+  const LD_ICONS = 'https://cdn.leekduck.com/assets/img/pokemon_icons/';
+  function monPic(sp) {
+    if (!sp) return '<span class="ctr-pic"></span>';
+    const base = `${LD_ICONS}pm${sp.d}.icon.png`;
+    const fm = sp.n.match(/\(([^)]+)\)$/), xy = sp.n.match(/ ([XY])$/);
+    const form = /^Primal /.test(sp.n) ? 'PRIMAL' : sp.mega ? 'MEGA' + (xy ? '_' + xy[1] : '')
+      : fm ? fm[1].toUpperCase().replace(/[^A-Z0-9]+/g, '_') : null;
+    const src = form ? `${LD_ICONS}pm${sp.d}.f${form}.icon.png` : base;
+    return `<span class="ctr-pic"><img src="${src}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fb="${form ? base : ''}"
+      onerror="if(this.dataset.fb){this.src=this.dataset.fb;this.dataset.fb=''}else{this.remove()}"></span>`;
   }
   function renderCounters() {
     document.querySelectorAll('#ctr-opts [data-ctr]').forEach(el => {
@@ -332,7 +344,7 @@
     } else {
       const top = list[0].score;
       $('ctr-out').innerHTML = `<div class="ctr-grid">${list.map((r, i) => `<button type="button" class="ctr-card" data-look="${esc(r.look)}" title="Open ${esc(r.look)} in the Moves tab">
-        <span class="ctr-rank">${i + 1}</span>
+        ${monPic(r.sp)}<span class="ctr-rank">${i + 1}</span>
         <span class="ctr-name">${esc(r.name)} ${r.types.map(typeIcon).join('')}</span>
         <span class="ctr-moves"><span class="tc-${r.f.type}">${esc(r.f.name)}${r.fx ? '*' : ''}</span> / <span class="tc-${r.c.type}">${esc(r.c.name)}${r.cx ? '*' : ''}</span></span>
         <span class="ctr-bar"><span style="width:${Math.max(4, Math.round(r.score / top * 100))}%"></span></span>

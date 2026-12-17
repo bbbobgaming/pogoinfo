@@ -8,7 +8,7 @@ Double-click `index.html`, or open the GitHub Pages site. Everything you enter i
 
 ## Use
 1. **Raid Boss** – click one of the current raid bosses (with picture and "Now · until <date>"). Types, stats, tier
-   and possible moves are filled in. **Recommended counters** shows the 12 best Pokémon to fight it (level 40 or 50,
+   and possible moves are filled in. **Recommended counters** shows the 6 best Pokémon, with pictures, to fight it (level 40 or 50,
    IVs 0/0/0, each with its best moveset; switches for Megas, Shadows, legacy moves, or only your own Pokémon). It is a
    quick estimate — damage per second and how long it lasts against the boss's moves — not a full battle simulation.
 2. **My Pokémon** – the fastest way is **Scan from screenshot**: drop, choose or paste (Ctrl+V) screenshots of your
