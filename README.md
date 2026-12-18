@@ -34,6 +34,12 @@ Double-click `index.html`, or open the GitHub Pages site. Everything you enter i
 4. **Moves** – pick a Pokémon to see every move it can learn, with raid and PvP numbers side by side, tags for
    **Legacy / Elite TM** moves, **Purified only** (Return) and **STAB**, and short PvP effects (e.g. "Own Attack −2").
    The simulator's own move numbers can still be edited under "Advanced" at the bottom (rarely needed).
+   Type a move name instead to list every Pokémon that learns it. Pictures come from Leek Duck's image links.
+
+**EN / ไทย** (top of the page) shows Pokémon, move and type names in Thai, and Thai names can be typed into the
+search and name boxes. The Thai names are the game's own Thai text (PokeMiners' pogo_assets, last updated
+August 2025), so Pokémon and moves newer than that stay in English. Buttons, headings and events stay in English,
+saved data stays in English, and the screenshot scanner still needs English screenshots.
 
 Screenshots are read inside your browser (Tesseract.js, loaded once from a CDN) and are never uploaded.
 
@@ -59,6 +65,8 @@ then reload the page. It rebuilds:
   Each Mega's own "+" move (e.g. Ominous Wind+ for Mega Chandelure) comes from the game master with raid and PvP numbers.
   **PvPoke**'s data adds anything the game master is missing: extra move lists, legacy / Elite TM marks, the proper
   "+" move names and PvP numbers. A move with no raid numbers shows "—" in Raid mode and can't be used in the simulator.
+- `data/thai.js` – Thai Pokémon, move and type names from the game's Thai text file
+  (github.com/PokeMiners/pogo_assets).
 
 ## What the model includes
 - Official damage formula: STAB ×1.2, weather boost ×1.2, type effectiveness, friendship, shadow ×1.2 atk / ×0.83 def.

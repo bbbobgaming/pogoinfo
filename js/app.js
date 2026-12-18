@@ -7,8 +7,31 @@
   const fmt = (n, d = 0) => (n == null || isNaN(n) ? '—' : n.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }));
   const pct = (x, d = 0) => fmt(x * 100, d) + '%';
   const num = v => (v === '' || v == null ? NaN : Number(v));
-  const typeBadge = t => (t ? `<span class="type t-${t}">${t}</span>` : '');
   const sleep = () => new Promise(r => setTimeout(r, 0));
+
+  /* ---------- Language: Pokémon, move and type names in English or Thai (data/thai.js, from the game's own text).
+     Everything is stored in English; only what is shown changes. ---------- */
+  const TH = window.THAI || null;
+  let lang = TH && localStorage.getItem('pgr.lang') === 'th' ? 'th' : 'en';
+  const isTh = () => lang === 'th';
+  const REGIONAL = { Alolan: 'Alola', Galarian: 'Galarian', Hisuian: 'Hisuian' };
+  // Pokémon name as shown: also handles "Shadow X" and Leek Duck's "Alolan X" style boss names
+  function pn(name) {
+    if (!isTh() || !name) return name;
+    if (TH.pokemon[name]) return TH.pokemon[name];
+    let m = name.match(/^Shadow (.+)$/);
+    if (m) return `${TH.shadow || 'Shadow'} ${pn(m[1])}`;
+    m = name.match(/^(Alolan|Galarian|Hisuian|Paldean) (.+)$/);
+    if (m) {
+      const key = m[1] === 'Paldean' ? Object.keys(TH.pokemon).find(k => k.startsWith(`${m[2]} (Paldea`)) : `${m[2]} (${REGIONAL[m[1]]})`;
+      if (key && TH.pokemon[key]) return TH.pokemon[key];
+    }
+    return name;
+  }
+  const mvn = name => (isTh() && TH.moves[name]) || name;               // move name as shown
+  const tyn = t => (t ? (isTh() && TH.types[t]) || cap(t) : '');         // type name as shown
+  const mvLabel = s => String(s).split(' / ').map(mvn).join(' / ');      // "Fast / Charged" labels from the simulator
+  const typeBadge = t => (t ? `<span class="type t-${t}">${esc(isTh() ? tyn(t) : t)}</span>` : '');
 
   /* ---------- state ---------- */
   function defaultState() {
@@ -41,7 +64,7 @@
   };
   const moveById = id => S.moves.find(m => m.id === id);
   const pkById = id => S.pokemon.find(p => p.id === id);
-  const moveName = id => (moveById(id) || {}).name || '?';
+  const moveName = id => mvn((moveById(id) || {}).name || '?');
   function normalizeState(data) {
     if (!data || !Array.isArray(data.moves) || !Array.isArray(data.pokemon)) throw new Error('Not a Raid Simulator data file.');
     return mergeState(data);
@@ -50,9 +73,13 @@
   /* ---------- Pokédex lookup (data/pokedex.js) ---------- */
   const DEX = window.POKEDEX;
   const dexByName = new Map(DEX ? DEX.pokemon.map(p => [p.n.toLowerCase(), p]) : []);
+  // typing a Thai name finds the Pokémon too (English names win if both match)
+  if (DEX && TH) for (const p of DEX.pokemon) { const t = TH.pokemon[p.n]; if (t && !dexByName.has(t.toLowerCase())) dexByName.set(t.toLowerCase(), p); }
   // a move the simulator can use: it has raid numbers (a brand-new move may only have PvP numbers so far)
   const hasRaidData = id => !!(DEX && DEX.moves[id] && DEX.moves[id].power != null);
-  if (DEX) $('species-list').innerHTML = DEX.pokemon.map(p => `<option value="${esc(p.n)}">`).join('');
+  // name suggestions in the current language
+  const fillSpeciesList = () => { if (DEX) $('species-list').innerHTML = DEX.pokemon.map(p => `<option value="${esc(pn(p.n))}">`).join(''); };
+  fillSpeciesList();
   /* Reuse a move from your Moves list with the same name, or add it. */
   function ensureMove(m) {
     let mine = S.moves.find(x => x.kind === m.kind && x.name.toLowerCase() === m.name.toLowerCase());
@@ -79,10 +106,15 @@
   });
 
   /* ---------- static selects ---------- */
-  document.querySelectorAll('.type-select').forEach(sel => {
-    sel.innerHTML = (sel.dataset.optional ? '<option value="">— none —</option>' : '<option value="">— choose —</option>') +
-      GO.TYPES.map(t => `<option value="${t}">${cap(t)}</option>`).join('');
-  });
+  function fillTypeSelects() {
+    document.querySelectorAll('.type-select').forEach(sel => {
+      const v = sel.value;
+      sel.innerHTML = (sel.dataset.optional ? '<option value="">— none —</option>' : '<option value="">— choose —</option>') +
+        GO.TYPES.map(t => `<option value="${t}">${esc(tyn(t))}</option>`).join('');
+      sel.value = v;
+    });
+  }
+  fillTypeSelects();
   $('boss-tier').innerHTML = Object.entries(GO.TIERS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
   $('set-weather').innerHTML = Object.entries(GO.WEATHER).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
   $('set-friend').innerHTML = GO.FRIENDSHIP.map((f, i) => `<option value="${i}">${f.label}</option>`).join('');
@@ -119,7 +151,7 @@
     for (const [kind, box, key] of [['fast', 'boss-fast', 'fastMoves'], ['charged', 'boss-charged', 'chargedMoves']]) {
       const list = S.moves.filter(m => m.kind === kind);
       $(box).innerHTML = list.length
-        ? list.map(m => `<label><input type="checkbox" data-key="${key}" value="${m.id}" ${S.boss[key].includes(m.id) ? 'checked' : ''}> ${esc(m.name)} ${moveMeta(m)}</label>`).join('')
+        ? list.map(m => `<label><input type="checkbox" data-key="${key}" value="${m.id}" ${S.boss[key].includes(m.id) ? 'checked' : ''}> ${esc(mvn(m.name))} ${moveMeta(m)}</label>`).join('')
         : `<div class="empty">Pick a boss above and its moves appear here.</div>`;
     }
   }
@@ -208,7 +240,7 @@
         <button class="boss-card ${S.boss.name === b.name ? 'selected' : ''} ${st.state === 'ended' ? 'ended' : ''}" data-boss="${i}" title="${esc(st.title)}">
           <span class="tier-tag">${esc((GO.TIERS[b.tier] || {}).label || b.tier)}</span>
           ${b.image ? `<img src="${esc(b.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
-          <span class="bname">${esc(b.name)}</span>
+          <span class="bname">${esc(pn(b.name))}</span>
           <span>${arr(b.types).map(typeBadge).join('')}</span>
           <span class="bmeta">${esc(st.label)}</span>
         </button>`).join('')}</div>` : '<div class="empty">No bosses match.</div>';
@@ -320,14 +352,14 @@
   }
   /* Pokémon picture from Leek Duck (linked, not copied): the form's own picture, else the normal form's, else none */
   const LD_ICONS = 'https://cdn.leekduck.com/assets/img/pokemon_icons/';
-  function monPic(sp) {
-    if (!sp) return '<span class="ctr-pic"></span>';
+  function monPic(sp, cls = 'ctr-pic') {
+    if (!sp) return `<span class="${cls}"></span>`;
     const base = `${LD_ICONS}pm${sp.d}.icon.png`;
     const fm = sp.n.match(/\(([^)]+)\)$/), xy = sp.n.match(/ ([XY])$/);
     const form = /^Primal /.test(sp.n) ? 'PRIMAL' : sp.mega ? 'MEGA' + (xy ? '_' + xy[1] : '')
       : fm ? fm[1].toUpperCase().replace(/[^A-Z0-9]+/g, '_') : null;
     const src = form ? `${LD_ICONS}pm${sp.d}.f${form}.icon.png` : base;
-    return `<span class="ctr-pic"><img src="${src}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fb="${form ? base : ''}"
+    return `<span class="${cls}"><img src="${src}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fb="${form ? base : ''}"
       onerror="if(this.dataset.fb){this.src=this.dataset.fb;this.dataset.fb=''}else{this.remove()}"></span>`;
   }
   function renderCounters() {
@@ -345,8 +377,8 @@
       const top = list[0].score;
       $('ctr-out').innerHTML = `<div class="ctr-grid">${list.map((r, i) => `<button type="button" class="ctr-card" data-look="${esc(r.look)}" title="Open ${esc(r.look)} in the Moves tab">
         ${monPic(r.sp)}<span class="ctr-rank">${i + 1}</span>
-        <span class="ctr-name">${esc(r.name)} ${r.types.map(typeIcon).join('')}</span>
-        <span class="ctr-moves"><span class="tc-${r.f.type}">${esc(r.f.name)}${r.fx ? '*' : ''}</span> / <span class="tc-${r.c.type}">${esc(r.c.name)}${r.cx ? '*' : ''}</span></span>
+        <span class="ctr-name">${esc(pn(r.name))} ${r.types.map(typeIcon).join('')}</span>
+        <span class="ctr-moves"><span class="tc-${r.f.type}">${esc(mvn(r.f.name))}${r.fx ? '*' : ''}</span> / <span class="tc-${r.c.type}">${esc(mvn(r.c.name))}${r.cx ? '*' : ''}</span></span>
         <span class="ctr-bar"><span style="width:${Math.max(4, Math.round(r.score / top * 100))}%"></span></span>
         <span class="ctr-sub">${r.sub ? r.sub + ' · ' : ''}${Math.round(r.score / top * 100)}% · ${fmt(r.dps, 1)} DPS · lasts ~${Math.round(r.lasts)}s</span>
       </button>`).join('')}</div>`;
@@ -366,7 +398,7 @@
   $('ctr-out').addEventListener('click', e => {
     const c = e.target.closest('.ctr-card');
     if (!c) return;
-    $('mvl-name').value = c.dataset.look;
+    $('mvl-name').value = pn(c.dataset.look);
     showTab('moves');
     renderMoveLookup();
     window.scrollTo(0, 0);
@@ -391,9 +423,9 @@
     const rows = groups.map(([v, kind, label]) => {
       const types = GO.TYPES.filter(t => Math.abs(GO.effectiveness(t, sp.t) - v) < 1e-6);
       return types.length ? `<tr><td class="mu-kind ${kind === 'Weak to' ? 'bad' : 'good'}">${kind} <b>${label}</b></td>
-        <td>${types.map(t => `<span class="mu-type">${typeIcon(t)}<span class="tc-${t}">${cap(t)}</span></span>`).join('')}</td></tr>` : '';
+        <td>${types.map(t => `<span class="mu-type">${typeIcon(t)}<span class="tc-${t}">${esc(tyn(t))}</span></span>`).join('')}</td></tr>` : '';
     }).join('');
-    return `<h3>Type matchups <span class="count">damage ${esc(sp.n)} takes from each attack type</span></h3>
+    return `<h3>Type matchups <span class="count">damage ${esc(pn(sp.n))} takes from each attack type</span></h3>
       <div class="table-scroll"><table class="matchups"><tbody>${rows}</tbody></table></div>
       <p class="hint move-key">Types not listed do normal damage (×1).</p>`;
   }
@@ -437,14 +469,14 @@
             : [m.power, m.energy, `${m.duration}s`, f1(score), ...(kind === 'fast' ? [f1(m.energy / m.duration)] : [])])
           : kind === 'fast' ? [p.power, p.energy, `${p.turns} (${p.turns / 2}s)`, f2(score), f2(p.energy / p.turns)]
             : [p.power, p.energy, f2(score)];
-        return `<tr><td class="mname tc-${m.type}" title="${esc(cap(m.type))}">${esc(m.name)}${mark} ${typeIcon(m.type)}</td>
+        return `<tr><td class="mname tc-${m.type}" title="${esc(tyn(m.type))}">${esc(mvn(m.name))}${mark} ${typeIcon(m.type)}</td>
           ${cells.map(c => `<td class="num">${c}</td>`).join('')}
           ${pvp && kind === 'charged' ? `<td class="effect">${esc(pvpEffect(p.b))}</td>` : ''}</tr>`;
       }).join('');
       return `<div class="table-scroll"><table class="move-table"><thead><tr><th>${kind === 'fast' ? 'Fast' : 'Charged'}</th>
         ${head.map(h => `<th class="${h === 'Effect' ? '' : 'num'}">${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
     };
-    $('mvl-out').innerHTML = `<h3>${esc(sp.n)} ${sp.t.map(t => typeIcon(t) + typeBadge(t)).join(' ')}</h3>
+    $('mvl-out').innerHTML = `<div class="mvl-head">${monPic(sp, 'mvl-pic')}<h3>${esc(pn(sp.n))} ${sp.t.map(t => typeIcon(t) + typeBadge(t)).join(' ')}</h3></div>
       ${table(sp.f, 'fast')}${table(sp.c, 'charged')}
       <ul class="hint move-key">${[
         '* Legacy / Elite TM move',
@@ -464,11 +496,19 @@
       const k = m.name.toLowerCase();
       if (!moveByName.has(k)) moveByName.set(k, []);
       moveByName.get(k).push(id);
+      // a Thai move name finds the move too
+      const t = TH && TH.moves[m.name] && TH.moves[m.name].toLowerCase();
+      if (t && t !== k) { if (!moveByName.has(t)) moveByName.set(t, []); if (!moveByName.get(t).includes(id)) moveByName.get(t).push(id); }
     }
-    const monNames = DEX.pokemon.map(p => p.n);
-    const moveNames = [...new Set(Object.values(DEX.moves).map(m => m.name))].filter(n => !dexByName.has(n.toLowerCase())).sort();
+  }
+  // search suggestions in the current language
+  function fillMoveLookupList() {
+    if (!DEX) return;
+    const monNames = DEX.pokemon.map(p => pn(p.n));
+    const moveNames = [...new Set(Object.values(DEX.moves).map(m => mvn(m.name)))].filter(n => !dexByName.has(n.toLowerCase())).sort();
     $('mvl-list').innerHTML = [...monNames, ...moveNames].map(n => `<option value="${esc(n)}">`).join('');
   }
+  fillMoveLookupList();
   // A move: its numbers, then every Pokémon that can learn it (strongest attackers first)
   function renderMoveLearners(ids) {
     const pvp = moveMode === 'pvp';
@@ -484,16 +524,16 @@
       : [p.power, p.energy, f2(p.energy ? p.power / p.energy : 0), pvpEffect(p.b)];
     const table = `<div class="table-scroll"><table class="move-table"><thead><tr><th>${fast ? 'Fast' : 'Charged'}</th>
       ${head.map(h => `<th class="${h === 'Effect' ? '' : 'num'}">${h}</th>`).join('')}</tr></thead>
-      <tbody><tr><td class="mname tc-${m.type}">${esc(m.name)} ${typeIcon(m.type)}</td>
+      <tbody><tr><td class="mname tc-${m.type}">${esc(mvn(m.name))} ${typeIcon(m.type)}</td>
       ${cells.map((c, i) => `<td class="${head[i] === 'Effect' ? 'effect' : 'num'}">${esc(String(c))}</td>`).join('')}</tr></tbody></table></div>`;
     const idSet = new Set(ids);
     const learners = DEX.pokemon.filter(s => [...s.f, ...s.c].some(id => idSet.has(id))).sort((a, b) => b.a - a.a);
     const legacy = s => (s.x || []).some(id => idSet.has(id));
-    const chip = s => `<button type="button" class="mon-chip${s.t.includes(m.type) ? ` stab tc-${m.type}` : ''}" data-mon="${esc(s.n)}"
-      title="${esc(s.t.map(cap).join(' / '))} · Attack ${s.a}">${esc(s.n)}${legacy(s) ? '*' : ''}</button>`;
+    const chip = s => `<button type="button" class="mon-chip${s.t.includes(m.type) ? ` stab tc-${m.type}` : ''}" data-mon="${esc(s.n)}">${monPic(s, 'chip-pic')}<span
+        title="${esc(s.t.map(tyn).join(' / '))} · Attack ${s.a}">${esc(pn(s.n))}${legacy(s) ? '*' : ''}</span></button>`;
     const group = (title, list) => list.length ? `<h3>${title} <span class="sub">(${list.length})</span></h3><div class="mon-chips">${list.map(chip).join('')}</div>` : '';
     const normal = learners.filter(s => !legacy(s)), old = learners.filter(legacy);
-    $('mvl-out').innerHTML = `<h3>${esc(m.name)} ${typeIcon(m.type)}${typeBadge(m.type)} <span class="sub">${fast ? 'Fast' : 'Charged'} move</span></h3>
+    $('mvl-out').innerHTML = `<h3>${esc(mvn(m.name))} ${typeIcon(m.type)}${typeBadge(m.type)} <span class="sub">${fast ? 'Fast' : 'Charged'} move</span></h3>
       ${table}
       ${learners.length ? group('Pokémon that learn it', normal) + group('Legacy / Elite TM only', old) : '<div class="empty">No Pokémon learns this move right now.</div>'}
       <ul class="hint move-key">${[
@@ -507,7 +547,7 @@
   $('mvl-out').addEventListener('click', e => {
     const b = e.target.closest('.mon-chip');
     if (!b) return;
-    $('mvl-name').value = b.dataset.mon;
+    $('mvl-name').value = pn(b.dataset.mon);
     renderMoveLookup();
     $('mvl-name').scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
@@ -583,7 +623,7 @@
       <th>Name</th><th>Type</th><th>Kind</th><th class="num">Power</th><th class="num">Energy</th>
       <th class="num">Duration</th><th class="num">Delay</th><th class="num">Power/s</th><th>Used by</th><th></th></tr></thead><tbody>
       ${sorted.map(m => `<tr>
-        <td>${esc(m.name)}</td><td>${typeBadge(m.type)}</td><td>${m.kind === 'fast' ? 'Fast' : 'Charged'}</td>
+        <td>${esc(mvn(m.name))}</td><td>${typeBadge(m.type)}</td><td>${m.kind === 'fast' ? 'Fast' : 'Charged'}</td>
         <td class="num">${m.power}</td><td class="num">${m.kind === 'fast' ? '+' : '−'}${m.energy}</td>
         <td class="num">${m.duration}s</td><td class="num">${m.window != null ? m.window + 's' : 'auto'}</td>
         <td class="num">${fmt(m.power / m.duration, 1)}</td><td class="usedby">${esc(usedBy(m.id).join(', ')) || '<span class="muted">not used</span>'}</td>
@@ -620,15 +660,15 @@
         const pids = (kind === 'fast' ? sp.f : sp.c).filter(hasRaidData); // moves too new for raid numbers can't be simulated
         const pool = pids.map(mid => DEX.moves[mid]);
         const poolNames = new Set(pool.map(m => m.name.toLowerCase()));
-        html += `<optgroup label="${esc(sp.n)} can learn">` + pool.map(m => {
+        html += `<optgroup label="${esc(pn(sp.n))} can learn">` + pool.map(m => {
           const mine = own.find(x => x.name.toLowerCase() === m.name.toLowerCase());
           const mid = pids[pool.indexOf(m)];
-          return `<option value="${mine ? mine.id : 'dex:' + mid}">${esc(m.name)} (${cap(m.type)})</option>`;
+          return `<option value="${mine ? mine.id : 'dex:' + mid}">${esc(mvn(m.name))} (${esc(tyn(m.type))})</option>`;
         }).join('') + '</optgroup>';
         const rest = own.filter(m => !poolNames.has(m.name.toLowerCase()));
-        if (rest.length) html += `<optgroup label="Other moves in your list">${rest.map(m => `<option value="${m.id}">${esc(m.name)} (${cap(m.type)})</option>`).join('')}</optgroup>`;
+        if (rest.length) html += `<optgroup label="Other moves in your list">${rest.map(m => `<option value="${m.id}">${esc(mvn(m.name))} (${esc(tyn(m.type))})</option>`).join('')}</optgroup>`;
       } else {
-        html += own.map(m => `<option value="${m.id}">${esc(m.name)} (${cap(m.type)})</option>`).join('');
+        html += own.map(m => `<option value="${m.id}">${esc(mvn(m.name))} (${esc(tyn(m.type))})</option>`).join('');
       }
       $(id).innerHTML = html;
       $(id).value = v;
@@ -672,7 +712,7 @@
     const e = pkFormEntry();
     const mega = $('pk-mega').checked && !!e && !!e.mega;
     return {
-      name: mega ? e.n : $('pk-name').value.trim(), types: [$('pk-type1').value, $('pk-type2').value],
+      name: mega ? e.n : ((dexByName.get($('pk-name').value.trim().toLowerCase()) || {}).n || $('pk-name').value.trim()), types: [$('pk-type1').value, $('pk-type2').value],
       atk: num($('pk-atk').value), def: num($('pk-def').value), sta: num($('pk-sta').value),
       level: num($('pk-level').value), ivA: num($('pk-iva').value), ivD: num($('pk-ivd').value), ivS: num($('pk-ivs').value),
       fast: $('pk-fast').value, charged: [$('pk-charged1').value, $('pk-charged2').value].filter(Boolean),
@@ -717,7 +757,7 @@
     const p = pkById(id);
     if (!p) return;
     editingPk = asCopy ? null : id;
-    $('pk-name').value = p.name; $('pk-type1').value = p.types[0] || ''; $('pk-type2').value = p.types[1] || '';
+    $('pk-name').value = pn(p.name); $('pk-type1').value = p.types[0] || ''; $('pk-type2').value = p.types[1] || '';
     $('pk-atk').value = p.atk; $('pk-def').value = p.def; $('pk-sta').value = p.sta;
     $('pk-level').value = p.level; $('pk-iva').value = p.ivA; $('pk-ivd').value = p.ivD; $('pk-ivs').value = p.ivS;
     fillMoveSelects();
@@ -746,7 +786,7 @@
   });
 
   function pkLabel(p) {
-    return `${p.shadow ? 'Shadow ' : ''}${p.name}`;
+    return pn(`${p.shadow ? 'Shadow ' : ''}${p.name}`);
   }
   function pkMoves(p) { return `${esc(moveName(p.fast))} / ${p.charged.map(c => esc(moveName(c))).join(', ')}`; }
   function renderPokemon() {
@@ -844,7 +884,7 @@
     const e = megas.length ? (megas.find(m => m.n === item.megaForm) || megas[0]) : item.sp; // a Mega also gets its own "+" move
     const ids = e ? (kind === 'fast' ? e.f : e.c).filter(hasRaidData) : [];
     return `<option value="">${empty}</option>` + ids.map(id =>
-      `<option value="${id}" ${id === value ? 'selected' : ''}>${esc(DEX.moves[id].name)} (${cap(DEX.moves[id].type)})</option>`).join('');
+      `<option value="${id}" ${id === value ? 'selected' : ''}>${esc(mvn(DEX.moves[id].name))} (${esc(tyn(DEX.moves[id].type))})</option>`).join('');
   }
 
   function renderScans() {
@@ -868,7 +908,7 @@
           <div class="status">${esc(item.status || '')}</div>
           ${item.busy && !item.texts.length ? '' : `
           <div class="grid">
-            <label>Pokémon<input data-f="species" list="species-list" autocomplete="off" value="${esc(sp ? sp.n : '')}" placeholder="type to search"></label>
+            <label>Pokémon<input data-f="species" list="species-list" autocomplete="off" value="${esc(sp ? pn(sp.n) : '')}" placeholder="type to search"></label>
             <label>CP<input data-f="cp" type="number" value="${item.cp ?? ''}"></label>
             <label>Max HP<input data-f="hp" type="number" value="${item.hp ?? ''}"></label>
             <label>Power-up stardust<input data-f="dust" type="number" value="${item.dust ?? ''}"></label>
@@ -1028,7 +1068,7 @@
   function renderTeamNote() {
     $('team-note').innerHTML = !S.pokemon.length ? 'Add your Pokémon in the My Pokémon tab and the best 6 for this boss are picked here automatically.'
       : S.teamManual ? 'You changed the party yourself, so it stays as is. Press <b>Auto-pick best 6</b> to let the app choose again.'
-        : `Party picked automatically: your best 6 against <b>${esc(S.boss.name || 'the boss')}</b>. Change any slot to set your own.`;
+        : `Party picked automatically: your best 6 against <b>${esc(pn(S.boss.name) || 'the boss')}</b>. Change any slot to set your own.`;
     renderPartyDetails();
   }
   /* Read-only table of the party (or just the chosen Mega with "Mega only"), like the My Pokémon list */
@@ -1169,27 +1209,29 @@
     const tier = (GO.TIERS[b.tier] || {}).label || '';
     $('fight-bar').innerHTML = `${bossThumb(b, '')}
       <div><div class="fight-label">Fighting</div>
-        <div class="fight-name">${esc(b.name)}</div>
+        <div class="fight-name">${esc(pn(b.name))}</div>
         <div class="fight-meta">${tier ? `<span>${esc(tier)}</span> ·` : ''} ${b.types.filter(Boolean).map(typeBadge).join('')}</div></div>
       <a href="#" class="fight-change button ghost" data-goto="boss">Change boss</a>`;
   }
 
-  function renderResults(res, ctx, opts, log) {
+  let redrawResults = null; // shows the last results again (after a language switch)
+  function renderResults(res, ctx, opts, log, again) {
+    redrawResults = () => renderResults(res, ctx, opts, log, true);
     const r = res.overall;
     const totalDmg = r.slots.reduce((a, s) => a + s.dmg, 0) || 1;
     const b = opts.boss;
     const P = opts.players;
     const extras = [
-      S.settings.megaOnly ? `Mega only: ${esc(ctx.megaName)}` : '',
-      ctx.megaName && !S.settings.megaOnly ? `Mega boost from ${esc(ctx.megaName)}` : '',
+      S.settings.megaOnly ? `Mega only: ${esc(pn(ctx.megaName))}` : '',
+      ctx.megaName && !S.settings.megaOnly ? `Mega boost from ${esc(pn(ctx.megaName))}` : '',
       opts.dodge.on ? `dodging ${opts.dodge.pct}%` : '',
       opts.partySize ? `Party Play (${opts.partySize})` : '',
     ].filter(Boolean).join(' · ');
-    const sub = `${esc(b.name)} · ${P} player${P > 1 ? 's' : ''} · ${GO.WEATHER[opts.weather].label}${extras ? ' · ' + extras : ''}`;
+    const sub = `${esc(pn(b.name))} · ${P} player${P > 1 ? 's' : ''} · ${GO.WEATHER[opts.weather].label}${extras ? ' · ' + extras : ''}`;
     // Overall verdict: driven by the movesets (all fail → unable; some fail → depends on moveset)
     const allFail = res.rows.every(x => x.winRate === 0), allWin = res.rows.every(x => x.winRate === 1);
     const head = allFail ? verdict(0, P) : allWin ? verdict(1, P)
-      : { text: `${P === 1 ? 'Solo' : `With ${P} players`}: depends on the boss's moves — hardest is ${esc(res.hardest.moveset)} (${pct(res.hardest.winRate)} wins)`, cls: 'warn' };
+      : { text: `${P === 1 ? 'Solo' : `With ${P} players`}: depends on the boss's moves — hardest is ${esc(mvLabel(res.hardest.moveset))} (${pct(res.hardest.winRate)} wins)`, cls: 'warn' };
     const ownShare = r.slots.reduce((a, s) => a + s.dmg, 0) / ctx.bossHp;
 
     let html = `<div class="card"><h2>Results ${bossThumb(S.boss)}<span class="count">${sub}</span></h2>
@@ -1208,7 +1250,7 @@
         <th class="num">Time to win</th><th class="num">Faints</th></tr></thead><tbody>
       ${[...res.rows].sort((x, y) => x.winRate - y.winRate || x.dmg.avg - y.dmg.avg).map(m => {
         const v = verdict(m.winRate, P);
-        return `<tr><td>${esc(m.moveset)}</td><td><span class="${v.cls}">${v.text}</span></td>
+        return `<tr><td>${esc(mvLabel(m.moveset))}</td><td><span class="${v.cls}">${v.text}</span></td>
           <td class="num">${pct(m.winRate)}</td>
           <td style="width:22%"><div class="bar range"><div class="${rateClass(m.winRate)}" style="left:${(m.dmg.min * 100).toFixed(1)}%;width:${Math.max(1, (m.dmg.max - m.dmg.min) * 100).toFixed(1)}%"></div></div>
             <span class="sub">${pctRange(m.dmg)}</span></td>
@@ -1228,10 +1270,10 @@
           <td class="num">${fmt(s.dps, 1)}</td><td class="num">${fmt(s.faints, 2)}</td></tr>`;
       }).join('')}
       </tbody></table>
-      ${ctx.megaName ? `<p class="hint">Mega boost from your ${esc(ctx.megaName)}: ×1.3 for attacks of its type, ×1.1 for others${S.settings.megaSelf ? ', including its own attacks' : ' (not applied to its own attacks)'}.</p>` : ''}
+      ${ctx.megaName ? `<p class="hint">Mega boost from your ${esc(pn(ctx.megaName))}: ×1.3 for attacks of its type, ×1.1 for others${S.settings.megaSelf ? ', including its own attacks' : ' (not applied to its own attacks)'}.</p>` : ''}
       <details><summary>Sample battle log (hardest moveset)</summary><pre class="log">${esc(log.join('\n'))}</pre></details></div>`;
     $('results').innerHTML = html;
-    $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!again) $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   $('btn-players').addEventListener('click', () => withBusy(async () => {
@@ -1250,7 +1292,7 @@
     }
     const firstAt = t => (rows.find(r => r.hardest.winRate >= t) || {}).n;
     const n50 = (rows.find(r => r.winRate >= 0.5) || {}).n, n90 = firstAt(0.9);
-    $('results').innerHTML = `<div class="card"><h2>How many players? ${bossThumb(S.boss)}<span class="count">${esc(opts.boss.name)} · everyone uses your party · ${Sim.BATTLES} battles per boss moveset</span></h2>
+    const drawPlayers = () => ($('results').innerHTML = `<div class="card"><h2>How many players? ${bossThumb(S.boss)}<span class="count">${esc(pn(opts.boss.name))} · everyone uses your party · ${Sim.BATTLES} battles per boss moveset</span></h2>
       <div class="stats">
         <div class="stat"><div class="label">Safe (≥90% win, even vs hardest moveset)</div><div class="value good">${n90 ?? '20+'}</div></div>
         <div class="stat"><div class="label">Coin flip (≥50% win on average)</div><div class="value warn">${n50 ?? '20+'}</div></div>
@@ -1260,7 +1302,9 @@
         <td style="width:35%"><div class="bar"><div class="${rateClass(r.winRate)}" style="width:${(r.winRate * 100).toFixed(1)}%"></div></div></td>
         <td class="num">${pct(r.winRate)}</td><td class="num">${pct(r.hardest.winRate)}</td><td>${pctRange(r.dmg)}</td>
         <td class="num">${r.avgWinTime != null ? fmt(r.avgWinTime, 0) + 's' : '—'}</td></tr>`).join('')}
-      </tbody></table></div>`;
+      </tbody></table></div>`);
+    drawPlayers();
+    redrawResults = drawPlayers;
   }));
 
   async function rankAll() {
@@ -1274,9 +1318,11 @@
     }
     return out.sort((a, b) => b.score - a.score);
   }
+  let lastRank = null;
   function renderRank(list) {
+    lastRank = list;
     const best = list[0]?.score || 1;
-    $('rank-out').innerHTML = `<h3>My Pokémon ranked vs ${esc(S.boss.name || 'boss')}</h3>
+    $('rank-out').innerHTML = `<h3>My Pokémon ranked vs ${esc(pn(S.boss.name) || 'boss')}</h3>
       <table><thead><tr><th>#</th><th>Pokémon</th><th>Moves</th><th class="num">DPS</th><th class="num">TDO</th><th>Overall</th><th></th></tr></thead><tbody>
       ${list.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(pkLabel(x.p))}</b> ${x.p.types.map(typeBadge).join('')}</td><td>${pkMoves(x.p)}</td>
         <td class="num">${fmt(x.dps, 1)}</td><td class="num">${fmt(x.tdo)}</td>
@@ -1323,11 +1369,11 @@
   });
   $('btn-reset').addEventListener('click', () => {
     if (!confirm('Delete your boss, Pokémon and moves? (Export first if you want a backup.)')) return;
-    S = defaultState(); save(); clearPkForm(); clearMoveForm(); $('results').innerHTML = ''; $('rank-out').innerHTML = ''; renderAll();
+    S = defaultState(); save(); clearPkForm(); clearMoveForm(); $('results').innerHTML = ''; $('rank-out').innerHTML = ''; redrawResults = null; lastRank = null; renderAll();
   });
   $('btn-example').addEventListener('click', () => {
     if ((S.moves.length || S.pokemon.length) && !confirm('Replace your current data with the Groudon example?')) return;
-    S = exampleState(); save(); clearPkForm(); clearMoveForm(); $('results').innerHTML = ''; $('rank-out').innerHTML = ''; renderAll();
+    S = exampleState(); save(); clearPkForm(); clearMoveForm(); $('results').innerHTML = ''; $('rank-out').innerHTML = ''; redrawResults = null; lastRank = null; renderAll();
   });
 
   /* ---------- data file on this computer ---------- */
@@ -1414,6 +1460,37 @@
   }
 
   /* ---------- init ---------- */
+  /* EN / ไทย switch: redraw everything that shows Pokémon, move or type names */
+  function applyLangButton() {
+    const b = $('btn-lang');
+    if (!TH) { b.hidden = true; return; }
+    b.textContent = isTh() ? 'EN' : 'ไทย';
+    b.title = isTh() ? 'Show Pokémon and move names in English' : 'แสดงชื่อโปเกมอนและท่าเป็นภาษาไทย';
+    document.documentElement.lang = isTh() ? 'th' : 'en';
+  }
+  // a name typed in one language, shown in the other
+  function swapNameField(id) {
+    const v = $(id).value.trim();
+    if (!v) return;
+    const sp = dexByName.get(v.toLowerCase());
+    if (sp) { $(id).value = pn(sp.n); return; }
+    const mids = moveByName.get(v.toLowerCase());
+    if (mids) $(id).value = mvn(DEX.moves[mids[0]].name);
+  }
+  $('btn-lang').addEventListener('click', () => {
+    lang = isTh() ? 'en' : 'th';
+    localStorage.setItem('pgr.lang', lang);
+    applyLangButton();
+    fillSpeciesList(); fillMoveLookupList(); fillTypeSelects();
+    swapNameField('mvl-name'); swapNameField('pk-name');
+    renderAll();
+    renderMoveLookup();
+    renderScans();
+    if (redrawResults && $('results').innerHTML) redrawResults();
+    if (lastRank && $('rank-out').innerHTML) renderRank(lastRank);
+  });
+  applyLangButton();
+
   function renderAll() {
     fillMoveSelects();
     renderBossPicker();

@@ -269,3 +269,14 @@ ul.move-key li { margin: 2px 0; }
 .ctr-bar span { display: block; height: 100%; background: var(--accent, #5b8def); }
 .ctr-sub { font-size: 12px; color: var(--muted); }
 @media (max-width: 600px) { .ctr-grid { grid-template-columns: 1fr; gap: 8px; } }
+/* Moves tab pictures */
+.mvl-head { display: flex; align-items: center; gap: 12px; margin: 6px 0 4px; }
+.mvl-head h3 { margin: 0; }
+.mvl-pic { width: 96px; height: 96px; flex: none; display: flex; align-items: center; justify-content: center; }
+.mvl-pic img { max-width: 96px; max-height: 96px; }
+.mon-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px 2px 4px; }
+.chip-pic { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.chip-pic img { max-width: 28px; max-height: 28px; }
+@media (max-width: 600px) { .mvl-pic { width: 72px; height: 72px; } .mvl-pic img { max-width: 72px; max-height: 72px; } }
+/* language switch */
+.lang-btn { min-width: 44px; font-weight: 700; }

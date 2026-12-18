@@ -28,6 +28,25 @@ $raids  = Get-Json 'https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/
 $events = Get-Json 'https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/events.json' 'events.json'
 $gm     = Get-Json 'https://raw.githubusercontent.com/alexelgt/game_masters/master/GAME_MASTER.json' 'gamemaster.json'
 
+# ======================= THAI NAMES (the game's own Thai text) =======================
+# The file writes some Thai vowel / tone marks as old font codes (U+F700-F71A); they are turned back into normal Thai.
+$th = @{}
+try {
+  $thJson = Get-Json 'https://raw.githubusercontent.com/PokeMiners/pogo_assets/master/Texts/Latest%20APK/JSON/i18n_thai.json' 'thai.json'
+  $arr = $thJson.data
+  for ($i = 0; $i + 1 -lt $arr.Count; $i += 2) { $th[[string]$arr[$i]] = [string]$arr[$i + 1] }
+} catch { Write-Warning 'Thai text not available - the Thai names will be left out' }
+$thPua = @{ 0xF700=0x0E10; 0xF701=0x0E34; 0xF702=0x0E35; 0xF703=0x0E36; 0xF704=0x0E37; 0xF705=0x0E48; 0xF706=0x0E49; 0xF707=0x0E4A; 0xF708=0x0E4B; 0xF709=0x0E4C; 0xF70A=0x0E48; 0xF70B=0x0E49; 0xF70C=0x0E4A; 0xF70D=0x0E4B; 0xF70E=0x0E4C; 0xF70F=0x0E0D; 0xF710=0x0E31; 0xF711=0x0E4D; 0xF712=0x0E47; 0xF713=0x0E48; 0xF714=0x0E49; 0xF715=0x0E4A; 0xF716=0x0E4B; 0xF717=0x0E4C; 0xF718=0x0E38; 0xF719=0x0E39; 0xF71A=0x0E3A }
+function Get-Thai([string]$key) {
+  $v = $th[$key]
+  if (-not $v) { return $null }
+  -join ($v.ToCharArray() | ForEach-Object { $c = [int]$_; if ($thPua.ContainsKey($c)) { [char]$thPua[$c] } else { $_ } })
+}
+$thPokemon = [ordered]@{}; $thMoves = [ordered]@{}; $moveNum = @{}
+# "Mega" and "Primal" in Thai, written as character codes (this script file is read as plain ANSI)
+$thMega = -join ([char[]](0x0E40, 0x0E21, 0x0E01, 0x0E49, 0x0E32))
+$thOrigin = -join ([char[]](0x0E15, 0x0E49, 0x0E19, 0x0E01, 0x0E33, 0x0E40, 0x0E19, 0x0E34, 0x0E14))
+
 Write-Host 'Indexing game master ...'
 $pokemon = @{}; $moves = @{}; $numMoves = @{}; $pvpMoves = @{}
 foreach ($e in $gm) {
@@ -38,6 +57,7 @@ foreach ($e in $gm) {
     $id = $d.moveSettings.movementId
     if ($id -isnot [string]) { $name = $e.templateId -replace '^V\d+_MOVE_', ''; $numMoves["$id"] = $name; $id = $name }
     $moves[$id] = $d.moveSettings
+    if ($e.templateId -match '^V(\d+)_MOVE_') { $moveNum[$id] = [int]$Matches[1] } # for the Thai move name
   }
   elseif ($d.combatMove -and $e.templateId -match '^COMBAT_V(\d+|M)_MOVE_(.+)$') {
     # PvP (Trainer Battles / GO Battle League) numbers are separate from the raid ones
@@ -111,10 +131,25 @@ foreach ($e in $gm) {
 
   $name = Format-Name $sid
   if (-not $baseName[$sid]) { $baseName[$sid] = $name }
+  $thBase = Get-Thai ('pokemon_name_{0:D4}' -f $dex)
+  $thName = $thBase
   if ($ps.form -and $ps.form -ne $sid) {
     $suffix = if ($ps.form.StartsWith("${sid}_")) { $ps.form.Substring($sid.Length + 1) } else { $ps.form }
-    if ($suffix -ne 'NORMAL') { $name += " ($(Format-Name $suffix))" }
+    if ($suffix -ne 'NORMAL') {
+      $name += " ($(Format-Name $suffix))"
+      # Thai form word: the species' own form text, else the general one, else the regional form header
+      $ft = Get-Thai "form_$($ps.form.ToLower())"
+      if (-not $ft) { $ft = Get-Thai "form_$($suffix.ToLower())" }
+      if (-not $ft) {
+        $reg = switch -regex ($suffix) { '^ALOLA' { 'alola_pokedex_header' } '^GALAR' { 'galarian_pokedex_header' } '^HISUI' { 'hisuian_pokedex_header' } '^PALDEA' { 'paldean_pokedex_header' } default { $null } }
+        if ($reg) { $ft = Get-Thai $reg }
+      }
+      if ($thBase) {
+        $thName = if ($ft -and $ft.Contains($thBase)) { $ft } elseif ($ft) { "$thBase ($ft)" } else { "$thBase ($(Format-Name $suffix))" }
+      }
+    }
   }
+  if ($thName -and -not $thPokemon.Contains($name)) { $thPokemon[$name] = $thName }
   # x = elite/legacy moves (raid bosses never have them), l = legendary/mythic (used to sort live raid tiers)
   $elite = @(@($ps.eliteQuickMove) + @($ps.eliteCinematicMove) | Where-Object { $null -ne $_ } | ForEach-Object { Get-MoveId $_ } | Where-Object { $_ })
   $isLeg = [bool]($ps.pokemonClass -match "LEGENDARY|MYTHIC|ULTRA_BEAST")
@@ -130,6 +165,12 @@ foreach ($e in $gm) {
     $seenMega["$sid|$evo"] = $true
     $mname = if ($evo -eq 'PRIMAL') { "Primal $($baseName[$sid])" } else { "Mega $($baseName[$sid])" }
     if ($evo -match '^MEGA_(.+)$') { $mname += " $($Matches[1])" }
+    if ($thBase -and -not $thPokemon.Contains($mname)) {
+      $evoNum = switch ($evo) { 'MEGA' { 1 } 'MEGA_X' { 2 } 'MEGA_Y' { 3 } 'PRIMAL' { 4 } default { 0 } }
+      $tm = if ($evoNum) { Get-Thai ('pokemon_name_{0:D4}_{1:D4}' -f $dex, $evoNum) }
+      if (-not $tm) { $tm = if ($evo -eq 'PRIMAL') { "$thBase$thOrigin" } else { "$thMega$thBase" + $(if ($evo -match '_(X|Y)$') { " $($Matches[1])" } else { '' }) } }
+      $thPokemon[$mname] = $tm
+    }
     $mt = @(@((Get-Type $ov.typeOverride1), (Get-Type $ov.typeOverride2)) | Where-Object { $_ })
     $mc = $charged
     if ($ov.specialMove -and $dexMoves.Contains([string]$ov.specialMove)) { $mc = @($charged + [string]$ov.specialMove) }
@@ -225,6 +266,27 @@ if ($pvpPokemon) {
 }
 
 Save-Js 'pokedex.js' 'POKEDEX' ([ordered]@{ generated = (Get-Date).ToString('yyyy-MM-dd HH:mm'); moves = $dexMoves; pokemon = $dexList }) 5
+
+if ($th.Count) {
+  # moves by English name; a Mega's "+" move gets the Thai name of the normal move + "+"
+  foreach ($id in $dexMoves.Keys) {
+    $n = $moveNum[$id]
+    if ($n) { $t = Get-Thai ('move_name_{0:D4}' -f $n); if ($t -and -not $thMoves.Contains($dexMoves[$id].name)) { $thMoves[$dexMoves[$id].name] = $t } }
+  }
+  foreach ($id in $dexMoves.Keys) {
+    $en = $dexMoves[$id].name
+    if ($thMoves.Contains($en) -or -not $en.EndsWith('+')) { continue }
+    $want = ($en.TrimEnd('+') -replace '\s', '').ToLower()
+    $baseTh = $null
+    foreach ($k in $thMoves.Keys) { if (($k -replace '\s', '').ToLower() -eq $want) { $baseTh = $thMoves[$k]; break } }
+    if ($baseTh) { $thMoves[$en] = "$baseTh+" }
+  }
+  $thTypes = [ordered]@{}
+  foreach ($t in 'normal fighting flying poison ground rock bug ghost steel fire water grass electric psychic ice dragon dark fairy'.Split(' ')) { $thTypes[$t] = Get-Thai "pokemon_type_$t" }
+  Save-Js 'thai.js' 'THAI' ([ordered]@{ generated = (Get-Date).ToString('yyyy-MM-dd HH:mm'); source = 'Pokemon GO Thai text (PokeMiners pogo_assets)'
+    shadow = Get-Thai 'filter_label_shadow'; types = $thTypes; pokemon = $thPokemon; moves = $thMoves }) 3
+  Write-Host "Saved Thai names: $($thPokemon.Count) Pokemon, $($thMoves.Count) moves to data\thai.js"
+}
 Write-Host "Saved $($dexList.Count) Pokemon and $($dexMoves.Count) moves to data\pokedex.js"
 
 # ======================= RAID BOSSES =======================
