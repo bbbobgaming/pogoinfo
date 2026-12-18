@@ -81,7 +81,42 @@
   const NIG = new Set(window.NOT_IN_GAME || []);
   const notOut = sp => !!sp && NIG.has(sp.d);
   const NIG_TEXT = 'not in game yet';
-  const nameOption = p => `<option value="${esc(pn(p.n))}"${notOut(p) ? ` label="${esc(pn(p.n))} (${NIG_TEXT})"` : ''}>`;
+  /* Evolution families (e = [[evolves into, what it needs], ...] in data/pokedex.js) */
+  const dexByN = new Map(DEX ? DEX.pokemon.map(p => [p.n, p]) : []);
+  const evoParents = new Map(); // name -> names it evolves from
+  if (DEX) for (const p of DEX.pokemon) for (const [to] of p.e || []) {
+    if (!evoParents.has(to)) evoParents.set(to, []);
+    evoParents.get(to).push(p.n);
+  }
+  // first stage of the family (a Mega belongs to its normal form's family)
+  function familyRoot(sp) {
+    let cur = sp.mega ? dexByN.get(sp.b) || sp : sp;
+    const seen = new Set();
+    while (evoParents.has(cur.n) && !seen.has(cur.n)) { seen.add(cur.n); cur = dexByN.get(evoParents.get(cur.n)[0]) || cur; }
+    return cur;
+  }
+  // stages: [[{ sp, need, from }], ...], then the family's Megas as a last group
+  function evoFamily(sp) {
+    const root = familyRoot(sp), seen = new Set([root.n]);
+    const stages = [[{ sp: root }]];
+    while (stages.length < 6) {
+      const next = [];
+      for (const { sp: s } of stages.at(-1)) for (const [to, need] of s.e || []) {
+        const t = dexByN.get(to);
+        if (t && !seen.has(to)) { seen.add(to); next.push({ sp: t, need, from: s }); }
+      }
+      if (!next.length) break;
+      stages.push(next);
+    }
+    const megas = DEX.pokemon.filter(p => p.mega && seen.has(p.b)).map(p => ({ sp: p, need: 'Mega Evolution' }));
+    return { stages, megas, size: seen.size + megas.length };
+  }
+  // typing a family's first Pokémon also suggests the rest of its family (and the other way round)
+  const nameOption = p => {
+    const root = familyRoot(p);
+    const extra = [root.n !== p.n ? `${pn(root.n)} family` : '', notOut(p) ? NIG_TEXT : ''].filter(Boolean).join(' · ');
+    return `<option value="${esc(pn(p.n))}"${extra ? ` label="${esc(pn(p.n))} (${esc(extra)})"` : ''}>`;
+  };
   // name suggestions in the current language
   const fillSpeciesList = () => { if (DEX) $('species-list').innerHTML = DEX.pokemon.map(nameOption).join(''); };
   fillSpeciesList();
@@ -482,6 +517,7 @@
         ${head.map(h => `<th class="${h === 'Effect' ? '' : 'num'}">${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
     };
     $('mvl-out').innerHTML = `<div class="mvl-head${notOut(sp) ? ' nig' : ''}">${monPic(sp, 'mvl-pic')}<h3>${esc(pn(sp.n))} ${sp.t.map(t => typeIcon(t) + typeBadge(t)).join(' ')}${notOut(sp) ? ` <span class="nig-tag">${NIG_TEXT}</span>` : ''}</h3></div>
+      ${evoHtml(sp)}
       ${table(sp.f, 'fast')}${table(sp.c, 'charged')}
       <ul class="hint move-key">${[
         '* Legacy / Elite TM move',
@@ -493,6 +529,21 @@
           : ['DPS = damage per second', 'EPS = energy per second', '— = move too new: no raid numbers yet']),
         "Damage numbers include STAB (×1.2 when the move matches the Pokémon's type)."].map(s => `<li>${esc(s)}</li>`).join('')}</ul>
       ${typeMatchups(sp)}`;
+  }
+  // The Pokémon's evolution family as picture chips (click one to open it); what each evolution needs in small text
+  function evoHtml(sp) {
+    const fam = evoFamily(sp);
+    if (fam.size < 2) return '';
+    const chip = ({ sp: s, need, from }, showFrom) => `<button type="button" class="mon-chip evo-chip${s.n === sp.n ? ' current' : ''}${notOut(s) ? ' nig' : ''}"
+      data-mon="${esc(s.n)}" title="${esc(notOut(s) ? NIG_TEXT : 'Show its moves')}">${monPic(s, 'chip-pic')}<span class="evo-txt"><span>${esc(pn(s.n))}</span>${
+      need || showFrom ? `<small>${esc([showFrom && from ? `from ${pn(from.n)}` : '', need].filter(Boolean).join(' · '))}</small>` : ''}</span></button>`;
+    const groups = fam.stages.map((st, i) => {
+      // "from X" only where the stage before has more than one Pokémon (e.g. Silcoon / Cascoon)
+      const showFrom = i > 0 && fam.stages[i - 1].length > 1;
+      return `<div class="evo-stage">${st.map(x => chip(x, showFrom)).join('')}</div>`;
+    });
+    if (fam.megas.length) groups.push(`<div class="evo-stage">${fam.megas.map(x => chip(x, false)).join('')}</div>`);
+    return `<div class="evo"><div class="evo-title">Evolution family</div><div class="evo-row">${groups.join('<span class="evo-arrow">→</span>')}</div></div>`;
   }
   // Move names for the search box (a Pokémon name wins if both match)
   const moveByName = new Map();

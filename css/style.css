@@ -285,3 +285,13 @@ ul.move-key li { margin: 2px 0; }
 .mon-chip.nig img, .mvl-head.nig .mvl-pic img { filter: grayscale(1); }
 .mvl-head.nig .mvl-pic { opacity: .5; }
 .nig-tag { font-size: 12px; font-weight: 600; color: var(--muted, #999); border: 1px dashed currentColor; border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+/* Moves tab: evolution family */
+.evo { margin: 4px 0 10px; }
+.evo-title { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px; }
+.evo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.evo-stage { display: flex; flex-wrap: wrap; gap: 4px; }
+.evo-arrow { color: var(--muted); font-size: 16px; }
+.evo-chip { text-align: left; }
+.evo-chip.current { outline: 2px solid var(--accent, #4f8cff); outline-offset: 1px; }
+.evo-txt { display: flex; flex-direction: column; line-height: 1.15; }
+.evo-txt small { font-size: 10.5px; color: var(--muted); font-weight: 400; max-width: 190px; white-space: normal; }

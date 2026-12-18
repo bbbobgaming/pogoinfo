@@ -112,6 +112,37 @@ foreach ($id in ($moves.Keys | Sort-Object)) {
 
 $dexList = New-Object System.Collections.ArrayList
 $seenSig = @{}; $baseName = @{}; $seenMega = @{}
+$entryByName = @{}
+$formName = @{}                                   # game form id (e.g. VULPIX_ALOLA) -> our Pokedex name
+$evoTodo = New-Object System.Collections.ArrayList # (entry, evolution branches), resolved after all names are known
+# Short text for what an evolution needs, e.g. "50 candy + Sinnoh Stone, buddy, day"
+function Get-EvoNeed($br) {
+  $parts = @()
+  $c = "$(if ($br.candyCost) { "$($br.candyCost) candy" })"
+  $item = [string]$br.evolutionItemRequirement
+  if ($item) {
+    $iname = switch ($item) {
+      'ITEM_GEN4_EVOLUTION_STONE' { 'Sinnoh Stone' } 'ITEM_GEN5_EVOLUTION_STONE' { 'Unova Stone' }
+      'ITEM_OTHER_EVOLUTION_STONE_A' { 'Gimmighoul Coins' } 'ITEM_BEANS' { 'Zygarde Cells' }
+      'ITEM_OTHER_EVOLUTION_STONE_MAPLE_A' { 'Sweet Apple' } 'ITEM_OTHER_EVOLUTION_STONE_MAPLE_B' { 'Tart Apple' }
+      'ITEM_OTHER_EVOLUTION_STONE_MAPLE_C' { 'Syrupy Apple' } 'ITEM_KINGS_ROCK' { "King's Rock" } 'ITEM_UP_GRADE' { 'Up-Grade' } default { Format-Name ($item -replace '^ITEM_', '') }
+    }
+    $c = if ($c) { "$c + $iname" } else { $iname }
+  }
+  if ($c) { $parts += $c }
+  if ($br.lureItemRequirement) { $parts += ((Format-Name (([string]$br.lureItemRequirement) -replace '^ITEM_TROY_DISK_', '')) + ' Lure') }
+  if ($br.mustBeBuddy) { $parts += 'buddy' }
+  if ($br.kmBuddyDistanceRequirement) { $parts += "walk $([double]$br.kmBuddyDistanceRequirement) km" }
+  if ($br.onlyDaytime) { $parts += 'day' }
+  if ($br.onlyNighttime) { $parts += 'night' }
+  if ($br.onlyDuskPeriod) { $parts += 'dusk' }
+  if ($br.onlyFullMoon) { $parts += 'full moon' }
+  if ($br.genderRequirement) { $parts += ([string]$br.genderRequirement).ToLower() }
+  if ($br.onlyUpsideDown) { $parts += 'phone upside down' }
+  if ($br.noCandyCostViaTrade) { $parts += 'free if traded' }
+  if ($br.questDisplay) { $parts += 'special task' }
+  return ($parts -join ', ')
+}
 foreach ($e in $gm) {
   $ps = $e.data.pokemonSettings
   if (-not $ps -or -not $ps.stats -or -not $ps.stats.baseAttack) { continue }
@@ -126,8 +157,15 @@ foreach ($e in $gm) {
   $st = $ps.stats
   $sig = "$($st.baseAttack)|$($st.baseDefense)|$($st.baseStamina)|$($types -join '/')|$(($fast | Sort-Object) -join ',')|$(($charged | Sort-Object) -join ',')"
   if (-not $seenSig[$sid]) { $seenSig[$sid] = @{} }
-  if ($seenSig[$sid][$sig]) { continue }
-  $seenSig[$sid][$sig] = $true
+  $formKey = if ($ps.form) { [string]$ps.form } else { $sid }
+  if ($seenSig[$sid][$sig]) {
+    # same Pokemon as one already listed (e.g. a costume): evolutions from/to this form use that entry
+    if (-not $formName[$formKey]) { $formName[$formKey] = $seenSig[$sid][$sig] }
+    # a merged form can still have its own evolution (e.g. Dusk Rockruff -> Dusk Lycanroc)
+    $dupBr = @($ps.evolutionBranch | Where-Object { $_ -and $_.evolution -and -not $_.temporaryEvolution })
+    if ($dupBr.Count) { [void]$evoTodo.Add(@($entryByName[$seenSig[$sid][$sig]], $dupBr)) }
+    continue
+  }
 
   $name = Format-Name $sid
   if (-not $baseName[$sid]) { $baseName[$sid] = $name }
@@ -150,6 +188,10 @@ foreach ($e in $gm) {
     }
   }
   if ($thName -and -not $thPokemon.Contains($name)) { $thPokemon[$name] = $thName }
+  $seenSig[$sid][$sig] = $name
+  if (-not $formName[$formKey]) { $formName[$formKey] = $name }
+  if (-not $formName[$sid]) { $formName[$sid] = $name }
+  $evoBranches = @($ps.evolutionBranch | Where-Object { $_ -and $_.evolution -and -not $_.temporaryEvolution })
   # x = elite/legacy moves (raid bosses never have them), l = legendary/mythic (used to sort live raid tiers)
   $elite = @(@($ps.eliteQuickMove) + @($ps.eliteCinematicMove) | Where-Object { $null -ne $_ } | ForEach-Object { Get-MoveId $_ } | Where-Object { $_ })
   $isLeg = [bool]($ps.pokemonClass -match "LEGENDARY|MYTHIC|ULTRA_BEAST")
@@ -157,6 +199,8 @@ foreach ($e in $gm) {
   if ($elite.Count) { $entry.x = $elite }
   if ($isLeg) { $entry.l = 1 }
   [void]$dexList.Add($entry)
+  $entryByName[$name] = $entry
+  if ($evoBranches.Count) { [void]$evoTodo.Add(@($entry, $evoBranches)) }
 
   foreach ($ov in @($ps.tempEvoOverrides)) {
     if (-not $ov -or -not $ov.stats -or -not $ov.tempEvoId) { continue }
@@ -180,6 +224,33 @@ foreach ($e in $gm) {
     [void]$dexList.Add($m)
   }
 }
+# e = what this Pokemon evolves into: [[name, what it needs], ...]
+$evoMissing = 0
+foreach ($todo in $evoTodo) {
+  $list = @(); if ($todo[0].Contains('e')) { $list = $todo[0].e }
+  # some evolutions are random (e.g. Dunsparce): weight of this branch out of all its branches
+  $wSum = 0; foreach ($b2 in $todo[1]) { if ($b2.evolutionLikelihoodWeight) { $wSum += [double]$b2.evolutionLikelihoodWeight } }
+  foreach ($br in $todo[1]) {
+    $to = $null
+    if ($br.form) { $to = $formName[[string]$br.form] }
+    if (-not $to) { $to = $formName[[string]$br.evolution] }
+    if (-not $to) { $evoMissing++; continue }
+    if ($to -eq $todo[0].n) { continue }
+    $chance = $null
+    if ($wSum -and $br.evolutionLikelihoodWeight) {
+      # random outcome, named by its form: "99% Two Segment", "1% Family Of Three"
+      $label = if ($br.form) { Format-Name (([string]$br.form).Substring(([string]$br.evolution).Length).TrimStart('_')) } else { '' }
+      if ($label -match '^(Two|Three)$') { $label += ' Segment' }
+      $chance = ("$([math]::Round(100 * $br.evolutionLikelihoodWeight / $wSum))% $label").Trim()
+    }
+    $same = $list | Where-Object { $_[0] -eq $to } | Select-Object -First 1
+    if ($same) { if ($chance -and -not ([string]$same[1]).Contains($chance)) { $same[1] = "$($same[1]), $chance" }; continue }
+    $need = (@((Get-EvoNeed $br), $chance) | Where-Object { $_ }) -join ', '
+    $list += , @($to, $need)
+  }
+  if ($list.Count) { $todo[0].e = $list }
+}
+Write-Host "Evolutions linked ($evoMissing could not be matched to a Pokedex entry)"
 # ======================= PVPOKE: newer move lists and PvP numbers =======================
 # The game master above can lag behind the game by months. PvPoke updates every season, so its move lists,
 # legacy / Elite TM marks and PvP numbers are used where it has them. Raid numbers still come from the game master.
@@ -265,7 +336,7 @@ if ($pvpPokemon) {
   if ($newMoves.Count) { Write-Host "  Moves with PvP numbers only (no raid numbers yet): $($newMoves -join ', ')" }
 }
 
-Save-Js 'pokedex.js' 'POKEDEX' ([ordered]@{ generated = (Get-Date).ToString('yyyy-MM-dd HH:mm'); moves = $dexMoves; pokemon = $dexList }) 5
+Save-Js 'pokedex.js' 'POKEDEX' ([ordered]@{ generated = (Get-Date).ToString('yyyy-MM-dd HH:mm'); moves = $dexMoves; pokemon = $dexList }) 6
 
 if ($th.Count) {
   # moves by English name; a Mega's "+" move gets the Thai name of the normal move + "+"

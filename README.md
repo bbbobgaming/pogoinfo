@@ -35,6 +35,8 @@ Double-click `index.html`, or open the GitHub Pages site. Everything you enter i
    **Legacy / Elite TM** moves, **Purified only** (Return) and **STAB**, and short PvP effects (e.g. "Own Attack −2").
    The simulator's own move numbers can still be edited under "Advanced" at the bottom (rarely needed).
    Type a move name instead to list every Pokémon that learns it. Pictures come from Leek Duck's image links.
+   A Pokémon's page also shows its **evolution family** (with candy, items and other conditions from the game
+   master; click one to open it), and the search suggests a family's other members too.
    Pokémon not in Pokémon GO yet are greyed out with "not in game yet" (and left out of Recommended counters).
    That list is kept by hand in `data/not-in-game.js` (Pokédex numbers): delete a line when one is released.
 
