@@ -15,6 +15,7 @@
       <button data-tab="sim">Simulate</button>
       <button data-tab="events">Events</button>
       <button data-tab="moves" title="Look up a Pokémon's moves: raid and PvP numbers, legacy moves">Moves</button>
+      <button data-tab="pvp" title="PvP stat ranking for each league and cup">PvP</button>
     </nav>
     <div class="header-actions">
       <button id="btn-lang" class="ghost lang-btn" lang="th">ไทย</button>
@@ -136,6 +137,26 @@
     </section>
 
     <!-- MOVES -->
+    <section id="tab-pvp" class="tab">
+      <div class="card">
+        <h2>PvP stat ranking</h2>
+        <p class="hint" style="margin:-8px 0 10px">How strong each Pokémon's stats are once it is powered up as far as the league's CP cap allows
+          (IVs 0/0/0). Moves and typing are not counted — check those in the Moves tab.</p>
+        <div class="row filter-row">
+          <select id="pvp-cup"></select>
+          <input id="pvp-find" placeholder="Find a Pokémon…" list="species-list" autocomplete="off">
+        </div>
+        <div class="ctr-opts" id="pvp-opts">
+          <label><input type="checkbox" data-pvp="mine"> Only my Pokémon</label>
+          <label><input type="checkbox" data-pvp="megas"> Megas</label>
+          <label><input type="checkbox" data-pvp="buddy"> Best Buddy (+1 level)</label>
+          <div class="seg" id="pvp-sort" title="Sort by"><button type="button" data-sort="overall">Overall</button><button type="button" data-sort="atk">Attack</button><button type="button" data-sort="bulk">Bulk</button></div>
+        </div>
+        <p class="hint" id="pvp-info"></p>
+        <div id="pvp-out"></div>
+      </div>
+    </section>
+
     <section id="tab-moves" class="tab">
       <div class="card">
         <h2>Move lookup</h2>
@@ -263,6 +284,7 @@
   <script src="data/pokedex.js"></script>
   <script src="data/thai.js"></script>
   <script src="data/not-in-game.js"></script>
+  <script src="data/pvp.js"></script>
   <script src="js/livebosses.js"></script>
   <script src="js/constants.js"></script>
   <script src="js/sim.js"></script>

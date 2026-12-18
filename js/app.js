@@ -138,6 +138,7 @@
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
     if (name === 'sim') { renderFightBar(); renderTeam(); renderTeamNote(); autoPickParty(); }
     if (name === 'boss') renderCounters();
+    if (name === 'pvp') { fillCupSelect(); renderPvp(); }
   }
   document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   document.addEventListener('click', e => {
@@ -1517,6 +1518,208 @@
   }
 
   /* ---------- init ---------- */
+  /* ---------- PvP tab: stat ranking under a league's CP cap (cups from data/pvp.js) ----------
+     Each Pokémon is powered up to the highest level that keeps its CP at or under the cap (IVs 0/0/0, or your own
+     Pokémon's IVs), then ranked by stat product = Attack × Defense × HP at that level. */
+  const PV = window.PVP;
+  const pvpOpt = Object.assign({ cup: null, mine: false, megas: true, buddy: false },
+    (() => { try { return JSON.parse(localStorage.getItem('pgr.pvp')) || {}; } catch { return {}; } })());
+  let pvpShow = 100;
+  const fmtCupDay = ms => new Date(ms).toLocaleDateString('en', { month: 'short', day: 'numeric' });
+  // the cup's dates joined into runs: [[start, end], ...]
+  function cupRuns(cup) {
+    const runs = [];
+    for (const [a, b] of [...(cup.dates || [])].sort((x, y) => x[0] - y[0])) {
+      const last = runs.at(-1);
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else runs.push([a, b]);
+    }
+    return runs;
+  }
+  function cupWhen(cup, now = Date.now()) {
+    const runs = cupRuns(cup);
+    const cur = runs.find(([a, b]) => a <= now && now < b);
+    if (cur) return { now: true, text: `now · until ${fmtCupDay(cur[1] - 1)}` };
+    const next = runs.find(([a]) => a > now);
+    if (next) return { next: next[0], text: `${fmtCupDay(next[0])} – ${fmtCupDay(next[1] - 1)}` };
+    return { text: runs.length ? 'ended' : '' };
+  }
+  function fillCupSelect() {
+    if (!PV) return;
+    const now = Date.now();
+    const items = PV.cups.map(c => ({ c, w: cupWhen(c, now) }));
+    const opt = ({ c, w }) => `<option value="${esc(c.id)}">${esc(c.name)}${w.text && w.text !== 'ended' || !c.std && w.text ? ` · ${esc(w.text)}` : ''}</option>`;
+    const group = (label, list) => list.length ? `<optgroup label="${label}">${list.map(opt).join('')}</optgroup>` : '';
+    $('pvp-cup').innerHTML = group('Now in GO Battle League', items.filter(x => x.w.now))
+      + group('Coming', items.filter(x => !x.w.now && x.w.next).sort((a, b) => a.w.next - b.w.next))
+      + group('Standard leagues', items.filter(x => x.c.std && !x.w.now && !x.w.next))
+      + group('Ended', items.filter(x => !x.c.std && !x.w.now && !x.w.next));
+    if (!PV.cups.some(c => c.id === pvpOpt.cup)) pvpOpt.cup = (items.find(x => x.w.now) || items[0]).c.id;
+    $('pvp-cup').value = pvpOpt.cup;
+  }
+  // can this Pokédex entry enter the cup?
+  function cupAllows(cup, sp) {
+    if (!sp || /Eternamax/.test(sp.n) || notOut(sp)) return false;
+    if (sp.mega && !(cup.megas && pvpOpt.megas)) return false;
+    const has = list => list.includes(sp.g) || list.includes(`${sp.g}|${sp.mega ? '' : sp.fm || ''}`);
+    if (cup.white && !has(cup.white)) return false;
+    if (cup.ban && has(cup.ban)) return false;
+    if (cup.types && !sp.t.some(t => cup.types.includes(t))) return false;
+    return true;
+  }
+  // highest level with CP <= cap, and the stats there
+  function capStats(a, d, s, ivA, ivD, ivS, cap, maxLvl, shadow) {
+    let lvl = 0;
+    for (let L = 1; L <= maxLvl; L += 0.5) { if (GO.cp(a, d, s, L, ivA, ivD, ivS) <= cap) lvl = L; else break; }
+    if (!lvl) return null;
+    const m = GO.cpmAt(lvl);
+    const A = (a + ivA) * m * (shadow ? GO.BATTLE.shadowAtk : 1), D = (d + ivD) * m * (shadow ? GO.BATTLE.shadowDef : 1);
+    const H = Math.max(10, Math.floor((s + ivS) * m));
+    return { lvl, cp: GO.cp(a, d, s, lvl, ivA, ivD, ivS), A, D, H, prod: A * D * H };
+  }
+  function renderPvp() {
+    if (!PV || !DEX) { $('pvp-out').innerHTML = '<div class="empty">PvP data not loaded — run update-data.cmd.</div>'; return; }
+    const cup = PV.cups.find(c => c.id === pvpOpt.cup) || PV.cups[0];
+    const maxLvl = Math.min(cup.lvl || 51, pvpOpt.buddy ? 51 : 50);
+    document.querySelectorAll('#pvp-opts [data-pvp]').forEach(i => { i.checked = !!pvpOpt[i.dataset.pvp]; });
+    const megaBox = document.querySelector('#pvp-opts [data-pvp="megas"]');
+    megaBox.disabled = !cup.megas;
+    if (!cup.megas) megaBox.checked = false;
+    megaBox.parentElement.title = cup.megas ? '' : 'Megas are not allowed in this league';
+    // every allowed Pokémon at 0/0/0 (the score is measured against the best of these)
+    const all = [], seenName = new Set();
+    for (const sp of DEX.pokemon) {
+      // one row per Pokémon (the game data can list one twice with different move lists)
+      if (seenName.has(sp.n) || !cupAllows(cup, sp)) continue;
+      seenName.add(sp.n);
+      const r = capStats(sp.a, sp.df, sp.s, 0, 0, 0, cup.cp, maxLvl);
+      if (r) all.push({ sp, name: sp.n, ...r });
+    }
+    all.sort((x, y) => y.prod - x.prod);
+    // the league's spread of each stat, for "better than X%" and the Attack / Bulk ranks
+    const asc = k => all.map(r => r[k]).sort((a, b) => a - b);
+    for (const r of all) r.bulk = r.D * r.H;
+    const spread = { A: asc('A'), D: asc('D'), H: asc('H'), bulk: asc('bulk'), prod: asc('prod') };
+    const below = (arr, v) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < v) lo = m + 1; else hi = m; } return lo; };
+    const above = (arr, v) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= v) lo = m + 1; else hi = m; } return arr.length - lo; };
+    const betterThan = (k, v) => Math.min(99, Math.round(100 * below(spread[k], v) / Math.max(1, all.length)));
+    const rankBy = (k, v) => above(spread[k], v) + 1;
+    const best = { prod: spread.prod.at(-1) || 1, A: spread.A.at(-1) || 1, bulk: spread.bulk.at(-1) || 1 };
+    const sortKey = { overall: 'prod', atk: 'A', bulk: 'bulk' }[pvpOpt.sort] || 'prod';
+    document.querySelectorAll('#pvp-sort button').forEach(b => b.classList.toggle('active', (b.dataset.sort || 'overall') === (pvpOpt.sort || 'overall')));
+    let list = [...all].sort((x, y) => y[sortKey] - x[sortKey]);
+    if (pvpOpt.mine) {
+      list = [];
+      for (const p of S.pokemon) {
+        const sp = dexByName.get(p.name.toLowerCase());
+        if (sp ? !cupAllows(cup, sp) : (p.mega && !(cup.megas && pvpOpt.megas)) || (cup.types && !p.types.some(t => cup.types.includes(t)))) continue;
+        const r = capStats(p.atk, p.def, p.sta, p.ivA, p.ivD, p.ivS, cup.cp, maxLvl, p.shadow);
+        if (r) list.push({ sp, name: (p.shadow ? 'Shadow ' : '') + p.name, mine: p, ...r, bulk: r.D * r.H });
+      }
+      list.sort((x, y) => y[sortKey] - x[sortKey]);
+    }
+    const find = $('pvp-find').value.trim().toLowerCase();
+    const rows = list.map((r, i) => ({ ...r, rank: i + 1 }))
+      .filter(r => !find || r.name.toLowerCase().includes(find) || pn(r.name).toLowerCase().includes(find));
+    const w = cupWhen(cup);
+    $('pvp-info').innerHTML = [
+      cup.cp >= 9999 ? 'No CP cap' : `CP cap ${cup.cp}`,
+      w.text && `<b>${esc(w.text)}</b>`,
+      cup.types && `Types: ${cup.types.map(t => typeIcon(t) + esc(tyn(t))).join(', ')}`,
+      cup.white && `Only ${cup.white.length} listed Pokémon`,
+      cup.ban && `${cup.ban.length} banned`,
+      cup.megas ? 'Megas allowed' : 'No Megas',
+      cup.caught && 'Only Pokémon caught during the cup (not checked here)',
+      `max level ${maxLvl}`,
+    ].filter(Boolean).join(' · ');
+    if (!rows.length) {
+      $('pvp-out').innerHTML = `<div class="empty">${pvpOpt.mine ? 'None of your saved Pokémon can enter this league.' : 'No Pokémon found.'}</div>`;
+      return;
+    }
+    const f1 = n => fmt(n, 1);
+    const keyOf = r => (r.mine ? `m:${r.mine.id}` : r.sp.n);
+    // "Why this rank?": each stat against the league, Attack / Bulk ranks and one plain sentence
+    const why = r => {
+      const aP = betterThan('A', r.A), dP = betterThan('D', r.D), hP = betterThan('H', r.H), bP = betterThan('bulk', r.bulk);
+      const oRank = rankBy('prod', r.prod), oP = betterThan('prod', r.prod);
+      const where = oP >= 90 ? 'ranks high' : oP >= 60 ? 'ranks fairly well' : oP >= 35 ? 'ranks in the middle' : 'ranks low';
+      const capTxt = cup.cp >= 9999 ? '' : ` ${cup.cp} CP`;
+      // the cap is reached when one more half level would go over it; otherwise it stops at the max level
+      const reached = cup.cp < 9999 && r.lvl < maxLvl;
+      let s = '';
+      if (!reached && cup.cp < 9999) s = `Even at level ${r.lvl} it only reaches CP ${r.cp} (below the cap). `;
+      if (!reached && bP >= 70 && aP <= 45) s += `Very bulky: Defense and HP are big (bulk better than ${bP}%)`;
+      else if (!reached && aP < 40 && bP < 40) s += `Weak in both Attack (${aP}%) and bulk (${bP}%)`;
+      else if (!reached) s += `Attack better than ${aP}%, bulk better than ${bP}%`;
+      else if (aP >= 70 && bP <= 45) s += `High Attack (better than ${aP}%) uses up the${capTxt} early${cup.cp < 9999 ? ` (level ${r.lvl})` : ''}, leaving low Defense and HP`;
+      else if (bP >= 70 && aP <= 45) s += `Low Attack lets it power up${cup.cp < 9999 ? ` to level ${r.lvl}` : ''} before reaching the cap, so its Defense and HP get big (bulk better than ${bP}%)`;
+      else if (aP >= 60 && bP >= 60) s += `Strong in both Attack (${aP}%) and bulk (${bP}%)`;
+      else if (aP < 40 && bP < 40) s += `Weak in both Attack (${aP}%) and bulk (${bP}%)`;
+      else s += `Fairly balanced: Attack better than ${aP}%, bulk better than ${bP}%`;
+      s += ` — this ranking favours bulky Pokémon, so it ${where} (#${oRank} of ${all.length}).`;
+      const bar = (label, p, val) => `<div class="why-stat"><span>${label}</span><div class="ctr-bar"><span style="width:${Math.max(2, p)}%"></span></div>
+        <span class="why-val">${val}</span><span class="why-p">${p >= 99 ? 'top of the league' : `better than ${p}%`}</span></div>`;
+      return `<div class="pvp-why">
+        ${bar('Attack', aP, f1(r.A))}${bar('Defense', dP, f1(r.D))}${bar('HP', hP, r.H)}
+        <div class="why-ranks">Overall #${oRank} · Attack #${rankBy('A', r.A)} · Bulk (Def × HP) #${rankBy('bulk', r.bulk)} <span class="sub">of ${all.length}</span></div>
+        <p class="why-text">${esc(s)}</p>
+        <button type="button" class="ghost why-moves" data-look="${esc(r.sp ? r.sp.n : r.mine.name)}">Moves →</button></div>`;
+    };
+    const row = r => {
+      const types = (r.sp ? r.sp.t : r.mine.types).filter(Boolean);
+      const sub = r.mine
+        ? `${r.mine.ivA}/${r.mine.ivD}/${r.mine.ivS} · ${r.mine.level > r.lvl ? `fits at Lv ${r.lvl} (CP ${r.cp}), <span class="bad">yours is Lv ${r.mine.level}: too high</span>` : `power up to Lv ${r.lvl} (CP ${r.cp})`}`
+        : `Lv ${r.lvl} · CP ${r.cp}`;
+      const score = Math.round(100 * r[sortKey] / best[sortKey]);
+      const open = pvpOpen === keyOf(r);
+      return `<div class="pvp-row${open ? ' open' : ''}" data-key="${esc(keyOf(r))}" title="Why this rank?">
+        <span class="pvp-rank">${r.rank}</span>${monPic(r.sp, 'chip-pic')}
+        <div class="pvp-main"><div class="pvp-name">${esc(pn(r.name))} ${types.map(typeIcon).join('')}</div>
+          <div class="pvp-sub">${sub} · Atk ${f1(r.A)} · Def ${f1(r.D)} · HP ${r.H}</div></div>
+        <div class="pvp-score"><b>${score}</b><div class="ctr-bar"><span style="width:${Math.min(100, score)}%"></span></div></div></div>
+        ${open ? why(r) : ''}`;
+    };
+    const scoreName = { prod: 'stat product (Attack × Defense × HP)', A: 'Attack', bulk: 'bulk (Defense × HP)' }[sortKey];
+    $('pvp-out').innerHTML = `<div class="pvp-list">${rows.slice(0, pvpShow).map(row).join('')}</div>
+      ${rows.length > pvpShow ? `<button type="button" class="ghost" id="pvp-more">Show more (${rows.length - pvpShow} left)</button>` : ''}
+      <ul class="hint move-key">${[
+        `Score = ${scoreName} compared with the best Pokémon in this league (= 100). ${all.length} Pokémon can enter.`,
+        'Tap a Pokémon to see why it ranks there.',
+        pvpOpt.mine ? 'Your Pokémon use their own IVs; a Pokémon already above the level shown cannot be powered down.' : 'All with IVs 0/0/0 — better IVs move a Pokémon a little up or down.',
+        'Why high-Attack Pokémon rank low: CP counts Attack fully but Defense and HP only partly (square root), so a high-Attack Pokémon reaches the cap at a lower level and ends up with less Defense and HP.',
+        'Shadows: about the same stat product as normal (×1.2 Attack, ×0.83 Defense).',
+        'Not counted: moves, typing and matchups — check PvPoke for full battle rankings.'].map(s => `<li>${esc(s)}</li>`).join('')}</ul>`;
+  }
+  let pvpOpen = null; // the row whose "Why this rank?" panel is open
+  const savePvp = () => localStorage.setItem('pgr.pvp', JSON.stringify({ cup: pvpOpt.cup, mine: pvpOpt.mine, megas: pvpOpt.megas, buddy: pvpOpt.buddy, sort: pvpOpt.sort }));
+  fillCupSelect();
+  $('pvp-cup').addEventListener('change', () => { pvpOpt.cup = $('pvp-cup').value; pvpShow = 100; savePvp(); renderPvp(); });
+  $('pvp-opts').addEventListener('change', e => {
+    const k = e.target.dataset.pvp;
+    if (!k) return;
+    pvpOpt[k] = e.target.checked; pvpShow = 100; savePvp(); renderPvp();
+  });
+  $('pvp-find').addEventListener('input', () => renderPvp());
+  $('pvp-out').addEventListener('click', e => {
+    if (e.target.id === 'pvp-more') { pvpShow += 100; renderPvp(); return; }
+    const mv = e.target.closest('.why-moves');
+    if (mv) {
+      $('mvl-name').value = pn(mv.dataset.look);
+      showTab('moves');
+      renderMoveLookup();
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    const r = e.target.closest('.pvp-row');
+    if (!r) return;
+    pvpOpen = pvpOpen === r.dataset.key ? null : r.dataset.key;
+    renderPvp();
+  });
+  $('pvp-sort').addEventListener('click', e => {
+    const b = e.target.closest('button[data-sort]');
+    if (!b) return;
+    pvpOpt.sort = b.dataset.sort; savePvp(); renderPvp();
+  });
+
   /* EN / ไทย switch: redraw everything that shows Pokémon, move or type names */
   function applyLangButton() {
     const b = $('btn-lang');
@@ -1543,6 +1746,7 @@
     renderAll();
     renderMoveLookup();
     renderScans();
+    renderPvp();
     if (redrawResults && $('results').innerHTML) redrawResults();
     if (lastRank && $('rank-out').innerHTML) renderRank(lastRank);
   });

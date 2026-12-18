@@ -231,7 +231,7 @@ h3 .ticon img { width: 18px; height: 18px; }
   header h1 { font-size: 15px; align-self: center; white-space: nowrap; }
   .header-actions { grid-column: 2; grid-row: 1; justify-content: flex-end; flex-wrap: nowrap; gap: 4px; margin: 0; }
   .header-actions button, .header-actions .button { padding: 5px 8px; font-size: 12px; }
-  nav { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
+  nav { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; gap: 2px; }
   nav button { padding: 7px 2px; font-size: 12.5px; text-align: center; }
   main { padding: 12px 10px 40px; }
   .card { padding: 14px 12px; }
@@ -295,3 +295,29 @@ ul.move-key li { margin: 2px 0; }
 .evo-chip.current { outline: 2px solid var(--accent, #4f8cff); outline-offset: 1px; }
 .evo-txt { display: flex; flex-direction: column; line-height: 1.15; }
 .evo-txt small { font-size: 10.5px; color: var(--muted); font-weight: 400; max-width: 190px; white-space: normal; }
+/* PvP tab: stat ranking list */
+#pvp-cup { flex: 1 1 240px; min-width: 0; }
+#pvp-find { flex: 1 1 160px; min-width: 0; }
+#pvp-info { margin: 6px 0 10px; }
+.pvp-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.pvp-row { display: grid; grid-template-columns: 32px 28px 1fr 64px; align-items: center; gap: 8px; padding: 5px 8px;
+  background: var(--panel-2); border-radius: 8px; cursor: pointer; }
+.pvp-row:hover { outline: 1px solid var(--accent); }
+.pvp-rank { color: var(--muted); font-weight: 700; text-align: right; font-size: 13px; }
+.pvp-main { min-width: 0; }
+.pvp-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvp-sub { font-size: 11.5px; color: var(--muted); }
+.pvp-score { text-align: right; }
+.pvp-score b { font-size: 15px; }
+.pvp-score .ctr-bar { margin-top: 3px; }
+@media (max-width: 600px) { .pvp-row { grid-template-columns: 26px 28px 1fr 46px; gap: 6px; padding: 5px 6px; } }
+/* PvP tab: "Why this rank?" panel */
+.pvp-row.open { outline: 1px solid var(--accent); }
+.pvp-why { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: -2px 0 6px; }
+.why-stat { display: grid; grid-template-columns: 62px 1fr 48px 110px; align-items: center; gap: 8px; font-size: 13px; margin: 3px 0; }
+.why-val { text-align: right; font-weight: 600; }
+.why-p { color: var(--muted); font-size: 12px; }
+.why-ranks { font-size: 13px; margin: 8px 0 4px; font-weight: 600; }
+.why-text { margin: 4px 0 8px; font-size: 13px; line-height: 1.4; }
+#pvp-sort { margin-left: auto; }
+@media (max-width: 600px) { .why-stat { grid-template-columns: 54px 1fr 40px 92px; gap: 6px; font-size: 12px; } #pvp-sort { margin-left: 0; } }

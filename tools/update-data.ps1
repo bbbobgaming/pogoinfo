@@ -196,6 +196,9 @@ foreach ($e in $gm) {
   $elite = @(@($ps.eliteQuickMove) + @($ps.eliteCinematicMove) | Where-Object { $null -ne $_ } | ForEach-Object { Get-MoveId $_ } | Where-Object { $_ })
   $isLeg = [bool]($ps.pokemonClass -match "LEGENDARY|MYTHIC|ULTRA_BEAST")
   $entry = [ordered]@{ n = $name; b = $baseName[$sid]; d = $dex; t = $types; a = $st.baseAttack; df = $st.baseDefense; s = $st.baseStamina; f = $fast; c = $charged; sh = [bool]$ps.shadow }
+  # g / fm = the game's own id and form, used to match cup rules (data/pvp.js)
+  $entry.g = $sid
+  if ($ps.form -and $ps.form -ne $sid -and $ps.form -notmatch '_NORMAL$') { $entry.fm = [string]$ps.form }
   if ($elite.Count) { $entry.x = $elite }
   if ($isLeg) { $entry.l = 1 }
   [void]$dexList.Add($entry)
@@ -219,6 +222,7 @@ foreach ($e in $gm) {
     $mc = $charged
     if ($ov.specialMove -and $dexMoves.Contains([string]$ov.specialMove)) { $mc = @($charged + [string]$ov.specialMove) }
     $m = [ordered]@{ n = $mname; b = $baseName[$sid]; d = $dex; t = $mt; a = $ov.stats.baseAttack; df = $ov.stats.baseDefense; s = $ov.stats.baseStamina; f = $fast; c = $mc; sh = $false; mega = $true }
+    $m.g = $sid
     if ($elite.Count) { $m.x = $elite }
     if ($isLeg) { $m.l = 1 }
     [void]$dexList.Add($m)
@@ -337,6 +341,88 @@ if ($pvpPokemon) {
 }
 
 Save-Js 'pokedex.js' 'POKEDEX' ([ordered]@{ generated = (Get-Date).ToString('yyyy-MM-dd HH:mm'); moves = $dexMoves; pokemon = $dexList }) 6
+
+# ======================= PVP CUPS (data/pvp.js) =======================
+# The standard leagues plus every cup in the game's GO Battle League schedule, with their rules:
+# cp = CP cap, types = allowed types, white / ban = allowed / banned Pokemon ("ID" = all forms, "ID|" = normal form,
+# "ID|FORM" = that form), megas = Megas allowed, lvl = max level, caught = only Pokemon caught during the cup (not checked),
+# dates = [[start, end], ...] in ms
+Write-Host 'Building PvP cups ...'
+$leagueById = @{}
+foreach ($e in $gm) { if ($e.data.combatLeague) { $leagueById[$e.templateId] = $e.data.combatLeague } }
+function Get-CupName([string]$id) {
+  $t = $id -replace '^COMBAT_LEAGUE_(VS_SEEKER_|DEFAULT_)', ''
+  $words = @($t -split '_' | Where-Object { $_ -notmatch '^S\d+$' })
+  $league = $words | Where-Object { $_ -match '^(GREAT|ULTRA|MASTER|LITTLE)$' } | Select-Object -First 1
+  $mega = $words -contains 'MEGAS'
+  $rest = @($words | Where-Object { $_ -notmatch '^(GREAT|ULTRA|MASTER|LITTLE|MEGAS)$' })
+  $leagueText = if ($league) { $textInfo.ToTitleCase(([string]$league).ToLower()) } else { '' }
+  if (-not $rest.Count) { $n = "$leagueText League" }
+  else {
+    # short codes like EUIC stay in capitals
+    $n = (@($rest | ForEach-Object { if ($_.Length -le 4 -and $_ -notmatch '^(LOVE|ROCK|DARK|FIRE|BUG)$') { $_ } else { $textInfo.ToTitleCase($_.ToLower()) } }) -join ' ')
+    if ($n -notmatch 'Series') { $n += ' Cup' }
+    if ($leagueText) { $n += " ($leagueText)" }
+  }
+  if ($mega) { $n += ' - Megas' }
+  return $n
+}
+function Get-PokeKeys($list) {
+  $out = @()
+  foreach ($p in @($list)) {
+    if (-not $p) { continue }
+    $forms = @($p.forms | Where-Object { $_ })
+    if (-not $forms.Count) { $out += [string]$p.id; continue }
+    foreach ($f in $forms) { $out += $(if ($f -eq 'FORM_UNSET' -or $f -match '_NORMAL$') { "$($p.id)|" } else { "$($p.id)|$f" }) }
+  }
+  return @($out | Select-Object -Unique)
+}
+function Get-Cup([string]$id) {
+  $c = $leagueById[$id]
+  if (-not $c) { return $null }
+  $cup = [ordered]@{ id = $id; name = (Get-CupName $id); cp = 10000 }
+  $ban = @()
+  foreach ($pc in @($c.pokemonCondition)) {
+    switch ($pc.type) {
+      'WITH_POKEMON_CP_LIMIT' { $cup.cp = [int]$pc.withPokemonCpLimit.maxCp }
+      'WITH_POKEMON_TYPE' { $cup.types = @($pc.withPokemonType.pokemonType | ForEach-Object { Get-Type $_ }) }
+      'POKEMON_WHITELIST' { $cup.white = @(Get-PokeKeys $pc.pokemonWhiteList.pokemon) }
+      'POKEMON_BANLIST' { $ban += @(Get-PokeKeys $pc.pokemonBanList.pokemon) }
+      'POKEMON_LEVEL_RANGE' { if ($pc.pokemonLevelRange.maxLevel) { $cup.lvl = [double]$pc.pokemonLevelRange.maxLevel } }
+      'POKEMON_CAUGHT_TIMESTAMP' { $cup.caught = 1 }
+    }
+  }
+  $ban += @($c.bannedPokemon | Where-Object { $_ } | ForEach-Object { [string]$_ })
+  if ($ban.Count) { $cup.ban = @($ban | Select-Object -Unique) }
+  if ($c.allowTempEvos) { $cup.megas = 1 }
+  # a capped Master League (e.g. 6000 CP) says so in its name
+  if ($cup.name -like 'Master League*' -and $cup.cp -lt 9999) { $cup.name = $cup.name -replace '^Master League', "Master League ($($cup.cp) CP)" }
+  return $cup
+}
+$cups = New-Object System.Collections.ArrayList
+$sched = ($gm | Where-Object { $_.templateId -eq 'VS_SEEKER_SCHEDULE_SETTINGS' } | Select-Object -First 1).data.vsSeekerScheduleSettings
+$cupById = [ordered]@{}
+# the three plain leagues always come first (no Megas); the schedule adds their dates when they run
+foreach ($id in 'COMBAT_LEAGUE_VS_SEEKER_GREAT', 'COMBAT_LEAGUE_VS_SEEKER_ULTRA', 'COMBAT_LEAGUE_VS_SEEKER_MASTER') {
+  $cup = Get-Cup $id
+  if ($cup) { $cup.std = 1; $cup.dates = @(); $cupById[$id] = $cup }
+}
+foreach ($season in @($sched.seasonSchedules)) {
+  foreach ($w in @($season.vsSeekerSchedules)) {
+    foreach ($id in @($w.vsSeekerLeagueTempalteId)) {
+      if (-not $cupById.Contains($id)) {
+        $cup = Get-Cup $id
+        if (-not $cup) { continue }
+        $cup.dates = @()
+        $cupById[$id] = $cup
+      }
+      $cupById[$id].dates += , @([double]$w.startTimeMs, [double]$w.endTimeMs)
+    }
+  }
+}
+foreach ($cup in $cupById.Values) { [void]$cups.Add($cup) }
+Save-Js 'pvp.js' 'PVP' ([ordered]@{ generated = (Get-Date).ToString('yyyy-MM-dd HH:mm'); cups = $cups }) 5
+Write-Host "Saved $($cups.Count) PvP leagues and cups"
 
 if ($th.Count) {
   # moves by English name; a Mega's "+" move gets the Thai name of the normal move + "+"

@@ -40,6 +40,14 @@ Double-click `index.html`, or open the GitHub Pages site. Everything you enter i
    Pokémon not in Pokémon GO yet are greyed out with "not in game yet" (and left out of Recommended counters).
    That list is kept by hand in `data/not-in-game.js` (Pokédex numbers): delete a line when one is released.
 
+5. **PvP** – pick a league or cup (the ones running now and coming next, with dates, come from the game's own GO
+   Battle League schedule). Every Pokémon allowed in it is powered up as far as the CP cap allows (IVs 0/0/0) and
+   ranked by stat product (Attack × Defense × HP), shown as a score against the best (= 100); it can also be sorted
+   by Attack or by bulk (Defense × HP). Tap a Pokémon for **Why this rank?**: its Attack, Defense and HP against the
+   league, its Attack and Bulk ranks, and one sentence explaining the rank. Switches for Megas
+   (where allowed), Best Buddy (+1 level) and **Only my Pokémon** (with their own IVs). Moves and typing are not counted.
+   `update-data.cmd` refreshes the cups (`data/pvp.js`).
+
 **EN / ไทย** (top of the page) shows Pokémon, move and type names in Thai, and Thai names can be typed into the
 search and name boxes. The Thai names are the game's own Thai text (PokeMiners' pogo_assets, last updated
 August 2025), so Pokémon and moves newer than that stay in English. Buttons, headings and events stay in English,
