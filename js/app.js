@@ -77,8 +77,13 @@
   if (DEX && TH) for (const p of DEX.pokemon) { const t = TH.pokemon[p.n]; if (t && !dexByName.has(t.toLowerCase())) dexByName.set(t.toLowerCase(), p); }
   // a move the simulator can use: it has raid numbers (a brand-new move may only have PvP numbers so far)
   const hasRaidData = id => !!(DEX && DEX.moves[id] && DEX.moves[id].power != null);
+  // Pokémon not in Pokémon GO yet (data/not-in-game.js, a hand-kept list of Pokédex numbers): shown greyed out
+  const NIG = new Set(window.NOT_IN_GAME || []);
+  const notOut = sp => !!sp && NIG.has(sp.d);
+  const NIG_TEXT = 'not in game yet';
+  const nameOption = p => `<option value="${esc(pn(p.n))}"${notOut(p) ? ` label="${esc(pn(p.n))} (${NIG_TEXT})"` : ''}>`;
   // name suggestions in the current language
-  const fillSpeciesList = () => { if (DEX) $('species-list').innerHTML = DEX.pokemon.map(p => `<option value="${esc(pn(p.n))}">`).join(''); };
+  const fillSpeciesList = () => { if (DEX) $('species-list').innerHTML = DEX.pokemon.map(nameOption).join(''); };
   fillSpeciesList();
   /* Reuse a move from your Moves list with the same name, or add it. */
   function ensureMove(m) {
@@ -331,7 +336,7 @@
     }
     const cpm = GO.cpmAt(ctrOpt.level), seen = new Map();
     for (const sp of DEX.pokemon) {
-      if (/Eternamax/.test(sp.n) || (sp.mega && !ctrOpt.mega)) continue; // Eternamax can't be owned
+      if (/Eternamax/.test(sp.n) || (sp.mega && !ctrOpt.mega) || notOut(sp)) continue; // Eternamax and not-yet-released Pokémon can't be owned
       const x = new Set(sp.x || []);
       const ok = id => hasRaidData(id) && (ctrOpt.legacy || (!x.has(id) && id !== 'RETURN'));
       const variants = [{ name: sp.n, sh: false }];
@@ -476,7 +481,7 @@
       return `<div class="table-scroll"><table class="move-table"><thead><tr><th>${kind === 'fast' ? 'Fast' : 'Charged'}</th>
         ${head.map(h => `<th class="${h === 'Effect' ? '' : 'num'}">${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
     };
-    $('mvl-out').innerHTML = `<div class="mvl-head">${monPic(sp, 'mvl-pic')}<h3>${esc(pn(sp.n))} ${sp.t.map(t => typeIcon(t) + typeBadge(t)).join(' ')}</h3></div>
+    $('mvl-out').innerHTML = `<div class="mvl-head${notOut(sp) ? ' nig' : ''}">${monPic(sp, 'mvl-pic')}<h3>${esc(pn(sp.n))} ${sp.t.map(t => typeIcon(t) + typeBadge(t)).join(' ')}${notOut(sp) ? ` <span class="nig-tag">${NIG_TEXT}</span>` : ''}</h3></div>
       ${table(sp.f, 'fast')}${table(sp.c, 'charged')}
       <ul class="hint move-key">${[
         '* Legacy / Elite TM move',
@@ -504,9 +509,8 @@
   // search suggestions in the current language
   function fillMoveLookupList() {
     if (!DEX) return;
-    const monNames = DEX.pokemon.map(p => pn(p.n));
     const moveNames = [...new Set(Object.values(DEX.moves).map(m => mvn(m.name)))].filter(n => !dexByName.has(n.toLowerCase())).sort();
-    $('mvl-list').innerHTML = [...monNames, ...moveNames].map(n => `<option value="${esc(n)}">`).join('');
+    $('mvl-list').innerHTML = DEX.pokemon.map(nameOption).join('') + moveNames.map(n => `<option value="${esc(n)}">`).join('');
   }
   fillMoveLookupList();
   // A move: its numbers, then every Pokémon that can learn it (strongest attackers first)
@@ -527,10 +531,11 @@
       <tbody><tr><td class="mname tc-${m.type}">${esc(mvn(m.name))} ${typeIcon(m.type)}</td>
       ${cells.map((c, i) => `<td class="${head[i] === 'Effect' ? 'effect' : 'num'}">${esc(String(c))}</td>`).join('')}</tr></tbody></table></div>`;
     const idSet = new Set(ids);
-    const learners = DEX.pokemon.filter(s => [...s.f, ...s.c].some(id => idSet.has(id))).sort((a, b) => b.a - a.a);
+    // released Pokémon first (strongest first), then the ones not in the game yet
+    const learners = DEX.pokemon.filter(s => [...s.f, ...s.c].some(id => idSet.has(id))).sort((a, b) => notOut(a) - notOut(b) || b.a - a.a);
     const legacy = s => (s.x || []).some(id => idSet.has(id));
-    const chip = s => `<button type="button" class="mon-chip${s.t.includes(m.type) ? ` stab tc-${m.type}` : ''}" data-mon="${esc(s.n)}">${monPic(s, 'chip-pic')}<span
-        title="${esc(s.t.map(tyn).join(' / '))} · Attack ${s.a}">${esc(pn(s.n))}${legacy(s) ? '*' : ''}</span></button>`;
+    const chip = s => `<button type="button" class="mon-chip${s.t.includes(m.type) ? ` stab tc-${m.type}` : ''}${notOut(s) ? ' nig' : ''}" data-mon="${esc(s.n)}">${monPic(s, 'chip-pic')}<span
+        title="${esc(s.t.map(tyn).join(' / '))} · Attack ${s.a}${notOut(s) ? ` · ${NIG_TEXT}` : ''}">${esc(pn(s.n))}${legacy(s) ? '*' : ''}</span></button>`;
     const group = (title, list) => list.length ? `<h3>${title} <span class="sub">(${list.length})</span></h3><div class="mon-chips">${list.map(chip).join('')}</div>` : '';
     const normal = learners.filter(s => !legacy(s)), old = learners.filter(legacy);
     $('mvl-out').innerHTML = `<h3>${esc(mvn(m.name))} ${typeIcon(m.type)}${typeBadge(m.type)} <span class="sub">${fast ? 'Fast' : 'Charged'} move</span></h3>
@@ -540,6 +545,7 @@
         'Strongest attackers first (highest base Attack). Click a Pokémon to see all its moves.',
         `Colored and outlined = same type as the move (STAB, ×1.2 damage).`,
         '* Legacy / Elite TM only for that Pokémon',
+        `Greyed out = ${NIG_TEXT} (listed last).`,
         ...(pvp ? ['DPT = damage per turn', 'EPT = energy per turn', 'DPE = damage per energy (a turn is 0.5 s)']
           : ['DPS = damage per second', 'EPS = energy per second']),
         'Numbers here are without STAB.'].map(s => `<li>${esc(s)}</li>`).join('')}</ul>`;

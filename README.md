@@ -35,6 +35,8 @@ Double-click `index.html`, or open the GitHub Pages site. Everything you enter i
    **Legacy / Elite TM** moves, **Purified only** (Return) and **STAB**, and short PvP effects (e.g. "Own Attack −2").
    The simulator's own move numbers can still be edited under "Advanced" at the bottom (rarely needed).
    Type a move name instead to list every Pokémon that learns it. Pictures come from Leek Duck's image links.
+   Pokémon not in Pokémon GO yet are greyed out with "not in game yet" (and left out of Recommended counters).
+   That list is kept by hand in `data/not-in-game.js` (Pokédex numbers): delete a line when one is released.
 
 **EN / ไทย** (top of the page) shows Pokémon, move and type names in Thai, and Thai names can be typed into the
 search and name boxes. The Thai names are the game's own Thai text (PokeMiners' pogo_assets, last updated

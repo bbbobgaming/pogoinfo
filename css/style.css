@@ -280,3 +280,8 @@ ul.move-key li { margin: 2px 0; }
 @media (max-width: 600px) { .mvl-pic { width: 72px; height: 72px; } .mvl-pic img { max-width: 72px; max-height: 72px; } }
 /* language switch */
 .lang-btn { min-width: 44px; font-weight: 700; }
+/* Pokémon not in the game yet (data/not-in-game.js) */
+.mon-chip.nig { opacity: .45; border-style: dashed; }
+.mon-chip.nig img, .mvl-head.nig .mvl-pic img { filter: grayscale(1); }
+.mvl-head.nig .mvl-pic { opacity: .5; }
+.nig-tag { font-size: 12px; font-weight: 600; color: var(--muted, #999); border: 1px dashed currentColor; border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
