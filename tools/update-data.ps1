@@ -598,6 +598,8 @@ function Add-RaidDay([string]$html, $e, [datetime]$start, [datetime]$end) {
       }
     }
   }
+  # Mega, five-star and Shadow raids all off: the event takes over every gym, so the usual 1-star and 3-star raids are off too
+  if ($paused -contains 'mega' -and $paused -contains 't5' -and $paused -contains 'shadow5') { $paused += 't1', 't3' }
   if ($today) {
     foreach ($b in $bosses.Values) {
       if ($paused -contains $b.tier -and $own -notcontains $b.name) { $b.paused = [ordered]@{ start = $e.start; end = $e.end; by = $e.name } }

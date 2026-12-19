@@ -158,6 +158,8 @@ window.LiveBosses = (() => {
         out.bosses.push({ ...it, windows });
       }
     }
+    // Mega, five-star and Shadow raids all off: the event takes over every gym, so the usual 1-star and 3-star raids are off too
+    if (['mega', 't5', 'shadow5'].every(t => out.paused.includes(t))) out.paused.push('t1', 't3');
     return out;
   }
 
