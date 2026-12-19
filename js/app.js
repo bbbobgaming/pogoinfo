@@ -723,8 +723,8 @@
 
   /* ---------- MY POKEMON ---------- */
   let editingPk = null;
-  /* Move dropdowns: if the name matches a Pokédex entry, its own move pool comes first
-     (moves not yet in your list get a "dex:" value and are added when you save). */
+  /* Move dropdowns: only the moves the Pokémon can learn (moves not yet in your list get a "dex:" value and
+     are added when you save). A name the Pokédex file doesn't know offers every move in your list instead. */
   function fillMoveSelects() {
     const sp = pkFormEntry(); // the chosen Mega when "Mega" is ticked, so its own "+" move is offered
     for (const [id, kind, empty] of [['pk-fast', 'fast', '— choose —'], ['pk-charged1', 'charged', '— choose —'], ['pk-charged2', 'charged', '— none —']]) {
@@ -734,21 +734,20 @@
       if (sp) {
         const pids = (kind === 'fast' ? sp.f : sp.c).filter(hasRaidData); // moves too new for raid numbers can't be simulated
         const pool = pids.map(mid => DEX.moves[mid]);
-        const poolNames = new Set(pool.map(m => m.name.toLowerCase()));
         html += `<optgroup label="${esc(pn(sp.n))} can learn">` + pool.map(m => {
           const mine = own.find(x => x.name.toLowerCase() === m.name.toLowerCase());
           const mid = pids[pool.indexOf(m)];
           return `<option value="${mine ? mine.id : 'dex:' + mid}">${esc(mvn(m.name))} (${esc(tyn(m.type))})</option>`;
         }).join('') + '</optgroup>';
-        const rest = own.filter(m => !poolNames.has(m.name.toLowerCase()));
-        if (rest.length) html += `<optgroup label="Other moves in your list">${rest.map(m => `<option value="${m.id}">${esc(mvn(m.name))} (${esc(tyn(m.type))})</option>`).join('')}</optgroup>`;
-      } else {
+      } else if ($('pk-name').value.trim()) {
         html += own.map(m => `<option value="${m.id}">${esc(mvn(m.name))} (${esc(tyn(m.type))})</option>`).join('');
       }
       $(id).innerHTML = html;
-      $(id).value = v;
+      setMove(id, v);
     }
   }
+  // a move this Pokémon can't learn leaves the menu on "choose"
+  function setMove(id, v) { $(id).value = v || ''; if ($(id).selectedIndex < 0) $(id).value = ''; }
   // Picking a known Pokémon name fills in its types and base stats
   $('pk-name').addEventListener('input', () => {
     const sp = dexByName.get($('pk-name').value.trim().toLowerCase());
@@ -836,7 +835,7 @@
     $('pk-atk').value = p.atk; $('pk-def').value = p.def; $('pk-sta').value = p.sta;
     $('pk-level').value = p.level; $('pk-iva').value = p.ivA; $('pk-ivd').value = p.ivD; $('pk-ivs').value = p.ivS;
     fillMoveSelects();
-    $('pk-fast').value = p.fast || ''; $('pk-charged1').value = p.charged[0] || ''; $('pk-charged2').value = p.charged[1] || '';
+    setMove('pk-fast', p.fast); setMove('pk-charged1', p.charged[0]); setMove('pk-charged2', p.charged[1]);
     $('pk-shadow').checked = !!p.shadow;
     const sp = dexByName.get(p.name.toLowerCase());
     $('pk-mega').checked = !!p.mega; $('pk-mega').disabled = !!(sp && sp.mega);
@@ -855,9 +854,12 @@
     if (errs.length) { alert('Please check: ' + errs.join(', ')); return; }
     p.fast = resolveMoveValue(p.fast);
     p.charged = p.charged.map(resolveMoveValue);
-    if (editingPk) Object.assign(pkById(editingPk), p);
-    else S.pokemon.push({ id: uid(), ...p });
-    save(); clearPkForm(); renderAll();
+    const old = editingPk && pkById(editingPk), wasMega = !!(old && old.mega);
+    const saved = old || { id: uid() };
+    Object.assign(saved, p);
+    if (!old) S.pokemon.push(saved);
+    if (saved.mega && !wasMega) newMega(saved);
+    clearSimOutput(); save(); clearPkForm(); renderAll();
   });
 
   function pkLabel(p) {
@@ -888,8 +890,9 @@
       const p = pkById(id);
       if (!confirm(`Delete ${pkLabel(p)}?`)) return;
       S.pokemon = S.pokemon.filter(x => x.id !== id);
+      if (S.team.includes(id)) S.teamManual = false; // the party lost a member: let the app pick again
       S.team = S.team.map(t => (t === id ? '' : t));
-      save(); renderAll();
+      clearSimOutput(); save(); renderAll();
     }
   });
 
@@ -1077,12 +1080,15 @@
       // IVs and level were solved from the normal form; a Mega is saved with its Mega stats and types
       const megas = megasFor(item.sp);
       const sp = item.mega && megas.length ? (megas.find(m => m.n === item.megaForm) || megas[0]) : item.sp;
-      S.pokemon.push({
+      const saved = {
         id: uid(), name: sp.n, types: [sp.t[0] || '', sp.t[1] || ''], atk: sp.a, def: sp.df, sta: sp.s,
         level: item.level, ivA: item.ivA, ivD: item.ivD, ivS: item.ivS,
         fast: ensureDexMove(item.fast), charged: item.charged.map(ensureDexMove),
         shadow: !sp.mega && !!item.shadow, ...(sp.mega ? { mega: true } : {}),
-      });
+      };
+      S.pokemon.push(saved);
+      if (saved.mega) newMega(saved);
+      clearSimOutput();
       if (item.url) URL.revokeObjectURL(item.url);
       scans.splice(idx, 1);
       save(); renderScans(); renderAll();
@@ -1103,8 +1109,23 @@
   });
 
   /* ---------- SIMULATE ---------- */
+  /* Only one Pokémon can be Mega Evolved at a time, so a party keeps one Mega: the one in slot `keep`, or the first. */
+  function oneMega(team, keep = -1) {
+    const isMega = id => !!(pkById(id) || {}).mega;
+    const k = isMega(team[keep]) ? keep : team.findIndex(isMega);
+    return team.map((id, i) => (i !== k && isMega(id) ? '' : id));
+  }
+  // A Mega you just added (or evolved by editing) is the one you want to use now
+  function newMega(p) {
+    S.settings.megaId = p.id;
+    S.team = oneMega(S.team, S.team.indexOf(p.id));
+  }
+  // Results and ranking belong to the Pokémon they were made with
+  function clearSimOutput() {
+    $('results').innerHTML = ''; $('rank-out').innerHTML = ''; redrawResults = null; lastRank = null;
+  }
   function renderTeam() {
-    const team = S.team.slice(0, 6);
+    const team = S.team = oneMega(S.team.slice(0, 6));
     while (team.length < 6) team.push('');
     const opts = `<option value="">— empty —</option>` + S.pokemon.map(p =>
       `<option value="${p.id}">${esc(pkLabel(p))} · CP ${fmt(pkCP(p))} · ${esc(moveName(p.fast))}/${p.charged.map(c => esc(moveName(c))).join(', ')}</option>`).join('');
@@ -1115,37 +1136,56 @@
     const i = +e.target.dataset.slot;
     while (S.team.length < 6) S.team.push('');
     S.team[i] = e.target.value;
-    S.teamManual = true;
-    save(); renderTeamNote();
+    setParty(S.team, i);
   });
+  // Saves a hand-changed party; a second Mega replaces the one already there, and the note says so
+  function setParty(team, changed) {
+    const fixed = oneMega(team, changed);
+    const out = team.map((id, i) => (id && !fixed[i] && id !== team[changed] ? pkById(id) : null)).find(Boolean);
+    S.team = fixed; S.teamManual = true;
+    save(); renderTeam(); renderTeamNote();
+    if (out) $('team-note').insertAdjacentHTML('beforeend', ` <b>${esc(pkLabel(out))} was taken out: only one Mega can be active at a time.</b>`);
+  }
   $('btn-clear-team').addEventListener('click', () => { S.team = []; S.teamManual = true; save(); renderTeam(); renderTeamNote(); });
 
   /* Automatic party: the best 6 of your Pokémon vs the current boss. It re-picks when the boss or your
      Pokémon list changes, until you change a slot yourself (picking a new boss turns it back on). */
-  const autoKey = () => `${S.boss.name}|${S.boss.fastMoves.join(',')}|${S.boss.chargedMoves.join(',')}|${S.pokemon.map(p => p.id).join(',')}`;
+  const autoKey = () => `${S.boss.name}|${S.boss.fastMoves.join(',')}|${S.boss.chargedMoves.join(',')}|${S.pokemon.map(p => [p.id, p.name, p.level, p.ivA, p.ivD, p.ivS, p.fast, p.charged, p.shadow].join(',')).join(';')}`;
   let autoPicking = false;
   async function autoPickParty(force) {
     if (autoPicking || (!force && (S.teamManual || S.teamAutoKey === autoKey()))) return;
     if (!S.pokemon.length) return;
     try { bossForSim(); } catch (e) { return; } // boss not complete yet
     autoPicking = true;
+    const key = autoKey(), wasManual = S.teamManual;
     $('team-note').textContent = 'Picking your best Pokémon for this boss…';
     try {
       const list = await rankAll();
-      S.team = list.slice(0, 6).map(x => x.p.id);
-      S.teamManual = false;
-      S.teamAutoKey = autoKey();
-      save(); renderTeam(); renderRank(list);
+      // ignore the list if something changed while it was being made
+      if (key === autoKey() && S.teamManual === wasManual) {
+        const bestMega = list.find(x => x.p.mega);
+        S.team = list.filter(x => !x.p.mega || x === bestMega).slice(0, 6).map(x => x.p.id);
+        S.teamManual = false;
+        S.teamAutoKey = key;
+        save(); renderTeam(); renderRank(list);
+      }
     } catch (e) { console.warn(e); }
     autoPicking = false;
     renderTeamNote();
+    if (key !== autoKey()) autoPickParty();
   }
   function renderTeamNote() {
-    $('team-note').innerHTML = !S.pokemon.length ? 'Add your Pokémon in the My Pokémon tab and the best 6 for this boss are picked here automatically.'
+    $('team-note').innerHTML = S.settings.megaOnly ? '<b>"Mega only" is on</b>, so just your chosen Mega fights and the slots below are locked. <button type="button" id="btn-mega-off" class="small">Use the full party</button>'
+      : !S.pokemon.length ? 'Add your Pokémon in the My Pokémon tab and the best 6 for this boss are picked here automatically.'
       : S.teamManual ? 'You changed the party yourself, so it stays as is. Press <b>Auto-pick best 6</b> to let the app choose again.'
         : `Party picked automatically: your best 6 against <b>${esc(pn(S.boss.name) || 'the boss')}</b>. Change any slot to set your own.`;
     renderPartyDetails();
   }
+  $('team-note').addEventListener('click', e => {
+    if (e.target.id !== 'btn-mega-off') return;
+    S.settings.megaOnly = false;
+    save(); renderSettings(); renderTeam(); renderTeamNote(); autoPickParty();
+  });
   /* Read-only table of the party (or just the chosen Mega with "Mega only"), like the My Pokémon list */
   function renderPartyDetails() {
     let party;
@@ -1193,6 +1233,7 @@
     $(id).addEventListener('change', e => {
       S.settings[k] = kind === 'bool' ? e.target.checked : kind === 'num' ? num(e.target.value) : e.target.value;
       save(); renderSettings();
+      if (k === 'megaOnly') renderTeamNote();
     });
   }
   // Party Play members are in the same raid, so the player total is at least the party size
@@ -1411,10 +1452,12 @@
     if (!id) return;
     const team = S.team.slice(0, 6);
     while (team.length < 6) team.push('');
-    const slot = team.indexOf('');
+    // a Mega takes the place of the Mega already in the party
+    const megaAt = pkById(id) && pkById(id).mega ? team.findIndex(t => (pkById(t) || {}).mega) : -1;
+    const slot = megaAt >= 0 ? megaAt : team.indexOf('');
     if (slot < 0) { alert('Your party is full — clear a slot first.'); return; }
     team[slot] = id;
-    S.team = team; S.teamManual = true; save(); renderTeam(); renderTeamNote();
+    setParty(team, slot);
   });
   $('btn-rank').addEventListener('click', () => withBusy(async () => renderRank(await rankAll())));
   $('btn-autopick').addEventListener('click', () => withBusy(async () => {

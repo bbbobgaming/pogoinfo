@@ -26,7 +26,9 @@ Double-click `index.html`, or open the GitHub Pages site. Everything you enter i
      reported numbers, an estimate).
    - **Dodge**: each boss charged attack is dodged with the chance you set; a good dodge takes 25% damage, and
      every dodge costs 0.5 s.
-   - **Mega only (revive and reuse)**: fight with just your chosen Mega, reviving it each time it faints.
+   - **Mega only (revive and reuse)**: fight with just your chosen Mega, reviving it each time it faints. The party
+     slots are locked while this is on; a Mega you add is chosen automatically.
+   - A party holds **one Mega**, like in the game: choosing a second one takes the first one out.
      Your Mega boosts the party ×1.1 (×1.3 for moves of its type); whether it boosts itself is optional.
 - **Events** – current and upcoming Pokémon GO events from Leek Duck (name, type, dates, picture). Click one for the
   details on Leek Duck. Raid boss events are left out (see the Raid Boss tab). The last list is saved in the browser,
