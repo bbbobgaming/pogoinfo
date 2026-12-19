@@ -65,6 +65,11 @@ again. **Export/Import** still work everywhere for manual backups.
 (via ScrapedDuck) and its event pages for the dates, straight from your browser. The note under the boss list says
 whether you see the live list or a saved copy (when you are offline or Leek Duck can't be reached).
 
+**Raid days** (like Clone Special Raid Day) are read from the event's own page on the day itself: its bosses are added
+with their hours, and the usual raids are greyed out as "Paused today" when the page says they won't take place. The
+hours and the pause are read from normal sentences, so if Leek Duck words them differently the card shows the event's
+own times and nothing is paused.
+
 Double-click **`update-data.cmd`** (about a minute) now and then, mainly when new Pokémon or moves arrive in the game,
 then reload the page. It rebuilds:
 - `data/bosses.js` – the saved copy of the boss list, used when the live list can't be loaded: the bosses on Leek

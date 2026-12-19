@@ -28,6 +28,7 @@ window.LiveBosses = (() => {
   const baseEntry = base => byName.get(base.toLowerCase()) ||
     DEX.pokemon.find(p => !p.mega && p.b.toLowerCase() === base.toLowerCase());
   function findSpecies(s) {
+    if (/^Armored Mewtwo$/i.test(s)) s = 'Mewtwo (A)'; // the game data's name for it
     const exact = byName.get(s.toLowerCase());
     if (exact) return exact;
     // form words from "(Origin Forme)" / "(Blaze Breed)" and a region adjective ("Paldean")
@@ -110,6 +111,56 @@ window.LiveBosses = (() => {
     return out;
   }
 
+  /* ---- Raid day page: its bosses are often listed nowhere else, with their hours written as a sentence
+     ("from 6:00 a.m. to 9:00 p.m. local time, except during 2:00 p.m. to 5:00 p.m."). ---- */
+  const CLOCK = '(\\d{1,2}):(\\d{2})\\s*([ap])\\.?m\\.?';
+  const HOURS = new RegExp('from\\s+(?:approximately\\s+|about\\s+)?' + CLOCK + '\\s+to\\s+' + CLOCK, 'i');
+  const EXCEPT = new RegExp('except\\s+(?:during\\s+|from\\s+|between\\s+)?' + CLOCK + '\\s+(?:to|and)\\s+' + CLOCK, 'i');
+  const clocks = m => [1, 4].map(i => `${String(m[i] % 12 + (/p/i.test(m[i + 2]) ? 12 : 0)).padStart(2, '0')}:${m[i + 1]}:00`);
+  const plainText = html => { const el = document.createElement('textarea'); el.innerHTML = html.replace(/<[^>]+>/g, ' '); return el.value.replace(/\s+/g, ' ').trim(); };
+  const localDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  function parseRaidDay(html, e) {
+    const out = { bosses: [], paused: [] };
+    const i = html.indexOf('id="raids"');
+    if (i < 0) return out;
+    let section = html.slice(i);
+    const stop = section.search(/<h2[^>]*event-section-header/);
+    if (stop > 0) section = section.slice(0, stop);
+    const day = localDay(new Date(e.start));
+    const oneDay = day === localDay(new Date(e.end));
+    for (const part of section.split('<h2')) {
+      const intro = plainText(part.split('<h3')[0].replace(/^[^>]*>/, ''));
+      // "Seasonal Mega, five-star, and Shadow Raids won't take place during ..."
+      for (const s of intro.split(/[.!]\s+/)) {
+        if (!/\braids?\b.*(won.t|will not|not be) (take place|appear|be available|available)/i.test(s)) continue;
+        const what = s.split(/won.t|will not|not be/i)[0];
+        if (/\bMega\b/i.test(what)) out.paused.push('mega', 'megaleg');
+        if (/Shadow/i.test(what)) out.paused.push('shadow1', 'shadow3', 'shadow5');
+        if (/(five|5)-star/i.test(what)) out.paused.push('t5');
+        if (/(three|3)-star/i.test(what)) out.paused.push('t3');
+        if (/(one|1)-star/i.test(what)) out.paused.push('t1');
+      }
+      let windows = [{ start: e.start, end: e.end }];
+      const h = oneDay && intro.match(HOURS);
+      if (h) {
+        const [a, b] = clocks(h), x = intro.match(EXCEPT), [c, d] = x ? clocks(x) : [];
+        windows = x && a < c && d < b ? [[a, c], [d, b]] : [[a, b]];
+        windows = windows.map(w => ({ start: `${day}T${w[0]}`, end: `${day}T${w[1]}` }));
+      }
+      if (oneDay) windows.forEach(w => { w.hours = true; });
+      for (const it of parseEventPage('id="raids"' + part.replace(/^[^>]*>/, ''))) {
+        // "Encounter after defeating Mega Froslass" lists the reward: the boss is the one in the heading
+        const after = it.heading.match(/after defeating (.+)$/i);
+        if (after) { it.name = after[1]; it.heading = /^(Mega|Primal)/i.test(it.name) ? 'Mega Raids' : 'Raids'; }
+        else if (!/Raid/i.test(it.heading)) continue;
+        if (/copy2019/.test(it.image || '')) it.name = `Clone ${it.name}`;
+        out.bosses.push({ ...it, windows });
+      }
+    }
+    return out;
+  }
+
   async function build() {
     if (!DEX) throw new Error('Pokémon lookup file (data/pokedex.js) is missing');
     const [raids, events] = await Promise.all([getJson(RAIDS_URL), getJson(EVENTS_URL).catch(() => [])]);
@@ -122,7 +173,7 @@ window.LiveBosses = (() => {
     const inRange = e => e.start && e.end && new Date(e.end) >= since && new Date(e.start) <= until;
     const runningNow = e => new Date(e.start) <= now && new Date(e.end) >= now;
 
-    function addBoss(name, label, start, end, current, forceShadow, image) {
+    function addBoss(name, label, start, end, current, forceShadow, image, hours) {
       name = name.replace(/\s*\(Male\)\s*$/, '').trim(); // "Frillish (Male)" is the same boss as "Frillish"
       const b = resolveBoss(name);
       if (!b) { if (current) missing.push(name); return; }
@@ -137,7 +188,8 @@ window.LiveBosses = (() => {
       const x = bosses.get(key);
       if (current) x.current = true;
       if (image && !x.image) x.image = image; // a link to Leek Duck's picture, nothing is stored
-      if (start) x.windows.push({ start, end });
+      if (start) x.windows.push(hours ? { start, end, hours } : { start, end });
+      return x;
     }
 
     for (const r of raids) addBoss(r.name, r.tier || '', null, null, true, false, r.image);
@@ -152,6 +204,19 @@ window.LiveBosses = (() => {
     results.forEach((res, i) => {
       if (res.status !== 'fulfilled') return;
       const e = pages[i];
+      if (e.eventType === 'raid-day') {
+        // today's raid day: its bosses are current for the hours it gives, and it can pause the usual raids
+        const today = localDay(new Date(e.start)) <= localDay(now) && new Date(e.end) >= now;
+        const rd = parseRaidDay(res.value, e), own = new Set();
+        for (const it of rd.bosses) {
+          const current = today && it.windows.some(w => new Date(w.end) >= now);
+          for (const w of it.windows) own.add(addBoss(it.name, it.heading, w.start, w.end, current, /Shadow/i.test(it.heading), it.image, w.hours));
+        }
+        if (today) for (const b of bosses.values()) {
+          if (rd.paused.includes(b.tier) && !own.has(b)) b.paused = { start: e.start, end: e.end, by: e.name };
+        }
+        return;
+      }
       for (const it of parseEventPage(res.value)) addBoss(it.name, it.heading, e.start, e.end, false, /Shadow/i.test(it.heading), it.image);
     });
     // current bosses with no dates (often lesser Shadow raids) rotate with the current Shadow raid event
@@ -181,5 +246,5 @@ window.LiveBosses = (() => {
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch (e) { /* storage full: still use it */ }
     return data;
   }
-  return { refresh, cached, resolveBoss, parseEventPage };
+  return { refresh, cached, resolveBoss, parseEventPage, parseRaidDay };
 })();

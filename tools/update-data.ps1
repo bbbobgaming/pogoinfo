@@ -452,6 +452,7 @@ $regions = @{ 'Alolan' = 'ALOLA'; 'Galarian' = 'GALARIAN'; 'Hisuian' = 'HISUIAN'
 function Resolve-Boss([string]$name) {
   $s = $name.Trim(); $shadow = $false; $evo = $null; $form = $null
   if ($s -match '^Shadow\s+(.+)$') { $shadow = $true; $s = $Matches[1] }
+  if ($s -eq 'Armored Mewtwo') { $s = 'Mewtwo (A)' }   # the game data's name for it
   if ($s -match '^Primal\s+(.+)$') { $evo = 'PRIMAL'; $s = $Matches[1] }
   elseif ($s -match '^Mega\s+(.+?)(?:\s+([XY]))?$') { $s = $Matches[1]; $evo = if ($Matches[2]) { "MEGA_$($Matches[2])" } else { 'MEGA' } }
   if ($s -match '^\s*(.+?)\s*\((.+)\)\s*$') { $s = $Matches[1]; $form = ConvertTo-Id ($Matches[2] -replace '\s*Forme?$', '') }
@@ -498,7 +499,7 @@ $until = $now.AddDays($DaysAhead)
 # events from the last two weeks are read too, so a boss whose raid dates are over can be recognised
 $since = $now.AddDays(-14)
 $bosses = [ordered]@{}
-function Add-Boss([string]$name, [string]$label, $start, $end, [bool]$current, [bool]$forceShadow, [string]$image) {
+function Add-Boss([string]$name, [string]$label, $start, $end, [bool]$current, [bool]$forceShadow, [string]$image, [bool]$hours = $false) {
   $name = ($name -replace '\s*\(Male\)\s*$', '').Trim()   # "Frillish (Male)" is the same boss as "Frillish"
   $b = Resolve-Boss $name
   if (-not $b) { return }
@@ -514,7 +515,11 @@ function Add-Boss([string]$name, [string]$label, $start, $end, [bool]$current, [
   if ($current) { $bosses[$key].current = $true }
   # Image is only a link to Leek Duck's picture; nothing is downloaded or stored here
   if ($image -and -not $bosses[$key].image) { $bosses[$key].image = $image }
-  if ($start) { [void]$bosses[$key].windows.Add([ordered]@{ start = $start; end = $end }) }
+  if ($start) {
+    $w = [ordered]@{ start = $start; end = $end }
+    if ($hours) { $w.hours = $true }
+    [void]$bosses[$key].windows.Add($w)
+  }
 }
 
 foreach ($r in $raids) { Add-Boss $r.name $r.tier $null $null $true $false $r.image }
@@ -531,6 +536,75 @@ foreach ($e in $events) {
 
 # Event pages on Leek Duck list the 1-star / 3-star (and other) raids for each event, with the event's dates.
 $pageTypes = 'event', 'community-day', 'pokemon-go-tour', 'raid-day', 'season', 'choose-your-path'
+
+# Raid day pages: the bosses are often listed nowhere else, with their hours written as a sentence ("from 6:00 a.m. to
+# 9:00 p.m. local time, except during 2:00 p.m. to 5:00 p.m."). Same rules as parseRaidDay in js/livebosses.js.
+$clock = '(\d{1,2}):(\d{2})\s*([ap])\.?m\.?'
+function Get-Clock($m, [int]$i) {
+  $h = [int]$m.Groups[$i].Value % 12
+  if ($m.Groups[$i + 2].Value -match 'p') { $h += 12 }
+  '{0:00}:{1}:00' -f $h, $m.Groups[$i + 1].Value
+}
+function Add-RaidDay([string]$html, $e, [datetime]$start, [datetime]$end) {
+  $i = $html.IndexOf('id="raids"')
+  if ($i -lt 0) { return }
+  $section = $html.Substring($i)
+  $stop = [regex]::Match($section, '<h2[^>]*event-section-header')
+  if ($stop.Success) { $section = $section.Substring(0, $stop.Index) }
+  $today = $start.Date -le $now.Date -and $end -ge $now
+  $oneDay = $start.Date -eq $end.Date
+  $day = $start.ToString('yyyy-MM-dd')
+  $paused = @(); $own = @(); $found = 0
+  foreach ($part in ($section -split '<h2')) {
+    $part = $part -replace '^[^>]*>', ''
+    $intro = ([Net.WebUtility]::HtmlDecode((($part -split '<h3')[0] -replace '<[^>]+>', ' ')) -replace '\s+', ' ').Trim()
+    foreach ($s in ($intro -split '[.!]\s+')) {
+      if ($s -notmatch '\braids?\b.*(won.t|will not|not be) (take place|appear|be available|available)') { continue }
+      $what = ($s -split 'won.t|will not|not be')[0]
+      if ($what -match '\bMega\b') { $paused += 'mega', 'megaleg' }
+      if ($what -match 'Shadow') { $paused += 'shadow1', 'shadow3', 'shadow5' }
+      if ($what -match '(five|5)-star') { $paused += 't5' }
+      if ($what -match '(three|3)-star') { $paused += 't3' }
+      if ($what -match '(one|1)-star') { $paused += 't1' }
+    }
+    $windows = @(, @($e.start, $e.end))
+    $h = [regex]::Match($intro, "from\s+(?:approximately\s+|about\s+)?$clock\s+to\s+$clock", 'IgnoreCase')
+    if ($oneDay -and $h.Success) {
+      $a = Get-Clock $h 1; $b = Get-Clock $h 4
+      $windows = @(, @("${day}T$a", "${day}T$b"))
+      $x = [regex]::Match($intro, "except\s+(?:during\s+|from\s+|between\s+)?$clock\s+(?:to|and)\s+$clock", 'IgnoreCase')
+      if ($x.Success) {
+        $c = Get-Clock $x 1; $d = Get-Clock $x 4
+        if ($a -lt $c -and $d -lt $b) { $windows = @(@("${day}T$a", "${day}T$c"), @("${day}T$d", "${day}T$b")) }
+      }
+    }
+    $current = $today -and [bool]($windows | Where-Object { [datetime]$_[1] -ge $now })
+    foreach ($chunk in ($part -split '<h3')) {
+      if ($chunk -notmatch '^[^>]*>([^<]+)</h3>') { continue }
+      $heading = [Net.WebUtility]::HtmlDecode($Matches[1]).Trim()
+      foreach ($w in $starWords.Keys) { $heading = $heading -replace "\b$w-Star", "$($starWords[$w])-Star" }
+      # "Encounter after defeating Mega Froslass" lists the reward: the boss is the one in the heading
+      $bossOf = if ($heading -match 'after defeating (.+)$') { $Matches[1] } else { $null }
+      if ($bossOf) { $heading = if ($bossOf -match '^(Mega|Primal)') { 'Mega Raids' } else { 'Raids' } }
+      elseif ($heading -notmatch 'Raid') { continue }
+      foreach ($item in ($chunk -split '<li class="pkmn-list-item"' | Select-Object -Skip 1)) {
+        if ($item -notmatch '<div class="pkmn-name">([^<]+)</div>') { continue }
+        $bossName = if ($bossOf) { $bossOf } else { [Net.WebUtility]::HtmlDecode($Matches[1]).Trim() }
+        $img = if ($item -match '<img src="([^"]*pokemon_icons[^"]*)"') { $Matches[1] } else { $null }
+        if ($img -match 'copy2019') { $bossName = "Clone $bossName" }
+        foreach ($w in $windows) { Add-Boss $bossName $heading $w[0] $w[1] $current ($heading -match 'Shadow') $img $oneDay }
+        $own += $bossName
+        $found++
+      }
+    }
+  }
+  if ($today) {
+    foreach ($b in $bosses.Values) {
+      if ($paused -contains $b.tier -and $own -notcontains $b.name) { $b.paused = [ordered]@{ start = $e.start; end = $e.end; by = $e.name } }
+    }
+  }
+  if ($found) { Write-Host "  $found raid bosses from: $($e.name)" }
+}
 $starWords = @{ 'One' = '1'; 'Two' = '2'; 'Three' = '3'; 'Four' = '4'; 'Five' = '5'; 'Six' = '6' }
 foreach ($e in $events) {
   if ($pageTypes -notcontains $e.eventType -or -not $e.link -or -not $e.start -or -not $e.end) { continue }
@@ -539,6 +613,7 @@ foreach ($e in $events) {
   try {
     $html = (Invoke-WebRequest -UseBasicParsing -Uri $e.link -UserAgent 'raid-sim-updater').Content
   } catch { Write-Warning "Could not read $($e.link)"; continue }
+  if ($e.eventType -eq 'raid-day') { Add-RaidDay $html $e $start $end; continue }
   $i = $html.IndexOf('id="raids"')
   if ($i -lt 0) { continue }
   $section = $html.Substring($i)

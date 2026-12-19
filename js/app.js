@@ -21,6 +21,9 @@
     if (TH.pokemon[name]) return TH.pokemon[name];
     let m = name.match(/^Shadow (.+)$/);
     if (m) return `${TH.shadow || 'Shadow'} ${pn(m[1])}`;
+    if (name === 'Armored Mewtwo' && TH.pokemon['Mewtwo (A)']) return TH.pokemon['Mewtwo (A)'];
+    m = name.match(/^Clone (.+)$/);
+    if (m) return `${pn(m[1])} (Clone)`;
     m = name.match(/^(Alolan|Galarian|Hisuian|Paldean) (.+)$/);
     if (m) {
       const key = m[1] === 'Paldean' ? Object.keys(TH.pokemon).find(k => k.startsWith(`${m[2]} (Paldea`)) : `${m[2]} (${REGIONAL[m[1]]})`;
@@ -241,11 +244,17 @@
   const arr = x => (x == null ? [] : Array.isArray(x) ? x : [x]);
   const fmtDay = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
+  const fmtTime = d => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
   /* Dates come from Leek Duck's event schedule. Overlapping or back-to-back windows are merged,
      so a boss staying for the next rotation shows its real last day. */
   function bossStatus(b) {
     const now = new Date();
-    const wins = arr(b.windows).map(w => ({ s: new Date(w.start), e: new Date(w.end), est: !!w.estimated })).sort((x, y) => x.s - y.s);
+    // a raid day can stop the usual raids while it runs
+    if (b.paused && new Date(b.paused.start) <= now && new Date(b.paused.end) >= now) {
+      return { state: 'paused', label: 'Paused today', title: `No raids during ${b.paused.by}` };
+    }
+    const wins = arr(b.windows).filter(w => !w.hours).map(w => ({ s: new Date(w.start), e: new Date(w.end), est: !!w.estimated })).sort((x, y) => x.s - y.s);
     const ranges = [];
     for (const w of wins) {
       const last = ranges[ranges.length - 1];
@@ -255,12 +264,20 @@
     const est = r => (r.est ? ' (estimated)' : '');
     const live = ranges.find(r => r.s <= now && r.e >= now);
     if (live) return { state: 'now', label: `Now · until ${fmtDay(live.e)}${est(live)}`, title: `${fmtDay(live.s)} – ${fmtDay(live.e)}${est(live)}` };
+    // raid day hours ("Today 14:00 – 17:00"), kept apart because the exact times matter
+    const hours = arr(b.windows).filter(w => w.hours).map(w => ({ s: new Date(w.start), e: new Date(w.end) })).filter(w => w.e >= now).sort((x, y) => x.s - y.s);
+    if (hours.length) {
+      const day = fmtDay(hours[0].s), on = hours[0].s <= now;
+      const times = hours.filter(w => fmtDay(w.s) === day).map(w => `${fmtTime(w.s)} – ${fmtTime(w.e)}`).join(', ');
+      return { state: on ? 'now' : 'soon', label: `${on ? 'Now ·' : day === fmtDay(now) ? 'Today' : day} ${times}`, title: 'Local time' };
+    }
     const next = ranges.find(r => r.s > now);
     if (next) return { state: 'soon', label: `${fmtDay(next.s)} – ${fmtDay(next.e)}${est(next)}`, title: '' };
     if (ranges.length) {
       const end = ranges[ranges.length - 1].e;
       return { state: 'ended', label: `Ended ${fmtDay(end)} — run update-data.cmd`, title: '' };
     }
+    if (arr(b.windows).length) return { state: 'ended', label: 'Raid day over', title: '' };
     return { state: 'now', label: 'Now · end date not announced', title: '' };
   }
 
@@ -272,13 +289,13 @@
       return;
     }
     const q = $('boss-search').value.trim().toLowerCase();
-    const stateOrder = { now: 0, soon: 1, ended: 2 };
+    const stateOrder = { now: 0, soon: 1, paused: 2, ended: 3 };
     const items = BD.bosses.map((b, i) => ({ b, i, st: bossStatus(b) }))
       .filter(x => !q || x.b.name.toLowerCase().includes(q) || arr(x.b.types).some(t => t.includes(q)))
       .sort((x, y) => stateOrder[x.st.state] - stateOrder[y.st.state] ||
         TIER_ORDER.indexOf(x.b.tier) - TIER_ORDER.indexOf(y.b.tier) || x.b.name.localeCompare(y.b.name));
     $('boss-picker').innerHTML = items.length ? `<div class="boss-grid">${items.map(({ b, i, st }) => `
-        <button class="boss-card ${S.boss.name === b.name ? 'selected' : ''} ${st.state === 'ended' ? 'ended' : ''}" data-boss="${i}" title="${esc(st.title)}">
+        <button class="boss-card ${S.boss.name === b.name ? 'selected' : ''} ${st.state === 'ended' || st.state === 'paused' ? 'ended' : ''}" data-boss="${i}" title="${esc(st.title)}">
           <span class="tier-tag">${esc((GO.TIERS[b.tier] || {}).label || b.tier)}</span>
           ${b.image ? `<img src="${esc(b.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
           <span class="bname">${esc(pn(b.name))}</span>
