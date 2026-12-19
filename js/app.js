@@ -339,7 +339,8 @@
      For each Pokémon and moveset: damage per second against the boss (fast moves until the charged move is
      affordable, then the charged move) and how long it lasts against the boss's attacks (averaged over the
      boss's possible movesets). Score = (DPS³ × total damage)^¼, the usual community "rating". */
-  const ctrOpt = Object.assign({ mine: false, mega: true, shadow: true, legacy: true, level: 40 },
+  const CTR_TOP = 9;
+  const ctrOpt = Object.assign({ mine: false, mega: true, shadow: true, legend: true, legacy: true, level: 40 },
     (() => { try { return JSON.parse(localStorage.getItem('pgr.counters')) || {}; } catch { return {}; } })());
   function rankCounters() {
     const b = S.boss;
@@ -377,19 +378,20 @@
     const out = [];
     if (ctrOpt.mine) {
       for (const p of S.pokemon) {
-        if ((p.mega && !ctrOpt.mega) || (p.shadow && !ctrOpt.shadow)) continue;
+        const sp = dexByName.get(p.name.toLowerCase());
+        if ((p.mega && !ctrOpt.mega) || (p.shadow && !ctrOpt.shadow) || (sp && sp.l && !ctrOpt.legend)) continue;
         const cpm = GO.cpmAt(p.level), sh = p.shadow ? GO.BATTLE.shadowAtk : 1, shd = p.shadow ? GO.BATTLE.shadowDef : 1;
         const a = { types: p.types.filter(Boolean), atk: (p.atk + p.ivA) * cpm * sh, def: (p.def + p.ivD) * cpm * shd, hp: Math.max(10, Math.floor((p.sta + p.ivS) * cpm)) };
         const fasts = [moveById(p.fast)].filter(m => m && m.power != null), chargeds = (p.charged || []).map(moveById).filter(m => m && m.power != null);
         if (!fasts.length || !chargeds.length) continue;
         const r = rate(a, fasts, chargeds);
-        if (r) out.push({ ...r, name: (p.shadow ? 'Shadow ' : '') + p.name, look: p.name, sp: dexByName.get(p.name.toLowerCase()), types: a.types, sub: `Lv ${p.level} · ${p.ivA}/${p.ivD}/${p.ivS}`, fx: false, cx: false });
+        if (r) out.push({ ...r, name: (p.shadow ? 'Shadow ' : '') + p.name, look: p.name, sp, types: a.types, sub: `Lv ${p.level} · ${p.ivA}/${p.ivD}/${p.ivS}`, fx: false, cx: false });
       }
-      return out.sort((x, y) => y.score - x.score).slice(0, 6);
+      return out.sort((x, y) => y.score - x.score).slice(0, CTR_TOP);
     }
     const cpm = GO.cpmAt(ctrOpt.level), seen = new Map();
     for (const sp of DEX.pokemon) {
-      if (/Eternamax/.test(sp.n) || (sp.mega && !ctrOpt.mega) || notOut(sp)) continue; // Eternamax and not-yet-released Pokémon can't be owned
+      if (/Eternamax/.test(sp.n) || (sp.mega && !ctrOpt.mega) || (sp.l && !ctrOpt.legend) || notOut(sp)) continue; // Eternamax and not-yet-released Pokémon can't be owned
       const x = new Set(sp.x || []);
       const ok = id => hasRaidData(id) && (ctrOpt.legacy || (!x.has(id) && id !== 'RETURN'));
       const variants = [{ name: sp.n, sh: false }];
@@ -406,7 +408,7 @@
         seen.set(v.name, { ...r, name: v.name, look: sp.n, sp, types: sp.t, fx: x.has(r.f.id), cx: x.has(r.c.id) || r.c.id === 'RETURN' });
       }
     }
-    return [...seen.values()].sort((x, y) => y.score - x.score).slice(0, 6);
+    return [...seen.values()].sort((x, y) => y.score - x.score).slice(0, CTR_TOP);
   }
   /* Pokémon picture from Leek Duck (linked, not copied): the form's own picture, else the normal form's, else none */
   const LD_ICONS = 'https://cdn.leekduck.com/assets/img/pokemon_icons/';
@@ -430,7 +432,7 @@
     const w = GO.WEATHER[S.settings.weather] || GO.WEATHER.none;
     if (!list) { $('ctr-out').innerHTML = '<div class="empty">Pick a boss above to see the best Pokémon to fight it.</div>'; $('ctr-note').textContent = ''; return; }
     if (!list.length) {
-      $('ctr-out').innerHTML = `<div class="empty">${ctrOpt.mine ? 'No Pokémon in My Pokémon (with moves) to rank yet.' : 'Nothing to show with these switches.'}</div>`;
+      $('ctr-out').innerHTML = `<div class="empty">${ctrOpt.mine && !S.pokemon.length ? 'No Pokémon in My Pokémon (with moves) to rank yet.' : 'Nothing to show with these switches.'}</div>`;
     } else {
       const top = list[0].score;
       $('ctr-out').innerHTML = `<div class="ctr-grid">${list.map((r, i) => `<button type="button" class="ctr-card" data-look="${esc(r.look)}" title="Open ${esc(r.look)} in the Moves tab">
